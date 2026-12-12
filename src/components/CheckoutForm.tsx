@@ -153,20 +153,23 @@ export default function CheckoutForm({
       }
 
       if (result.success) {
-        if (selectedMethod === "wompi") {
-          const res = await fetch("/api/payments/wompi", {
+        // Métodos de pago con redirección a checkout externo
+        if (selectedMethod === "wompi" || selectedMethod === "mercadopago") {
+          const endpoint = selectedMethod === "wompi" ? "/api/payments/wompi" : "/api/payments/mercadopago";
+          const res = await fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ orderId: result.orderId }),
           });
-          const wompiData = await res.json();
-          if (wompiData.url) {
-            window.location.href = wompiData.url;
+          const paymentData = await res.json();
+          if (paymentData.url) {
+            window.location.href = paymentData.url;
             return;
           } else {
-            throw new Error(wompiData.error || "Error al conectar con Wompi");
+            throw new Error(paymentData.error || `Error al conectar con ${selectedMethod === "wompi" ? "Wompi" : "Mercado Pago"}`);
           }
         } else {
+          // Métodos manuales (transferencia, efectivo, etc.) - mostrar confirmación
           setOrderCompleted(result.orderId);
         }
       }
@@ -194,11 +197,13 @@ export default function CheckoutForm({
           <p>Tus boletas digitales han sido asociadas al correo: <strong className="text-purple-300">{email}</strong> y celular <strong className="text-purple-300">{phone}</strong>.</p>
         </div>
 
-        {selectedMethod?.includes("direct") ? (
+        {(selectedMethod?.includes("direct") || selectedMethod === "wompi" || selectedMethod === "mercadopago") ? (
           <div className="rounded-2xl bg-amber-500/10 border border-amber-500/20 p-4 text-xs text-amber-300 space-y-2 text-left">
-            <p className="font-bold">⏳ Estado: Pendiente de Verificación</p>
+            <p className="font-bold">⏳ Estado: Procesando Pago</p>
             <p>
-              Nuestro equipo revisará el comprobante de transferencia. Una vez verificado, las boletas se activarán automáticamente.
+              {selectedMethod === "wompi" || selectedMethod === "mercadopago"
+                ? "Serás redirigido al checkout para completar el pago. Si no eres redirigido automáticamente, revisa tus bloqueadores de ventanas emergentes."
+                : "Nuestro equipo revisará el comprobante de transferencia. Una vez verificado, las boletas se activarán automáticamente."}
             </p>
           </div>
         ) : (
@@ -335,12 +340,35 @@ export default function CheckoutForm({
             {/* Instrucciones según el método */}
             {selectedMethod && (() => {
               const currentMethodObj = paymentMethods.find(m => m.id === selectedMethod);
+              const isGatewayMethod = selectedMethod === "wompi" || selectedMethod === "mercadopago";
               const config = currentMethodObj?.verification_config || {};
               const accountNumber = config.account_number || "310 987 6543";
               const accountType = config.account_type || currentMethodObj?.name || "Cuenta";
               const accountOwner = config.account_owner || "";
               const customInstructions = config.instructions;
 
+              // Para métodos gateway (Wompi, Mercado Pago) no mostramos datos de transferencia
+              if (isGatewayMethod) {
+                return (
+                  <div className="mt-4 rounded-2xl border border-purple-500/30 bg-purple-500/10 p-4 sm:p-5 space-y-4">
+                    <div className="flex items-center gap-2">
+                      <span className="text-2xl">{selectedMethod === "wompi" ? "💳" : "💚"}</span>
+                      <span className="text-sm font-bold text-purple-300">
+                        Serás redirigido a <strong className="text-white">{currentMethodObj?.name}</strong> para completar el pago de forma segura.
+                      </span>
+                    </div>
+                    <p className="text-xs text-purple-200">
+                      Al confirmar, se abrirá el checkout de {currentMethodObj?.name} en una nueva ventana.
+                      Completa el pago allí y volverás automáticamente a esta página para ver tus boletas.
+                    </p>
+                    <p className="text-[10px] text-purple-400/70">
+                      ℹ️ Si tienes bloqueadores de ventanas emergentes, permíte los de este sitio.
+                    </p>
+                  </div>
+                );
+              }
+
+              // Para métodos manuales (transferencia, efectivo, etc.)
               return (
                 <div className="mt-4 rounded-2xl border border-white/10 bg-surface-2 p-4 sm:p-5 space-y-4">
                   <div className="flex items-center justify-between">

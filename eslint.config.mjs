@@ -5,7 +5,8 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  // Override default ignores of eslint-config-next.
+  // Explicitly ignore deprecated ESLint options that Next.js 15 / ESLint 9+ removed.
+  // We rely on eslint-config-next for all rules; no custom options needed here.
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
