@@ -17,19 +17,49 @@ export interface MPConfig {
   webhookUrl?: string;
 }
 
+async function getEffectiveMPConfig(): Promise<MPConfig> {
+  const cfg = getMercadoPagoConfig();
+  let accessToken = cfg.accessToken;
+  let publicKey = cfg.publicKey;
+  let webhookSecret = cfg.webhookSecret;
+  let webhookUrl = cfg.webhookUrl;
+  let environment: MPEnvironment = cfg.env;
+
+  if (!accessToken || !webhookSecret) {
+    try {
+      const { createAdminClient } = await import("@/lib/supabase/admin");
+      const supabase = createAdminClient();
+      const { data } = await supabase
+        .from("payment_methods")
+        .select("verification_config")
+        .eq("id", "mercadopago")
+        .maybeSingle();
+      const dbCfg = (data?.verification_config as any) || {};
+      accessToken = dbCfg.accessToken || accessToken;
+      publicKey = dbCfg.publicKey || publicKey;
+      webhookSecret = dbCfg.webhookSecret || webhookSecret;
+      webhookUrl = dbCfg.webhookUrl || webhookUrl;
+      environment = dbCfg.env || environment;
+    } catch {
+      // Fallback silencioso
+    }
+  }
+
+  return {
+    environment,
+    accessToken,
+    publicKey,
+    webhookSecret,
+    webhookUrl,
+  };
+}
+
 /**
  * Crear una preferencia de pago en Mercado Pago
  * Esto genera una URL a la que redirigir al usuario para completar el pago.
  */
 export async function createTransaction(input: CreateTransactionInput): Promise<TransactionResult> {
-  const cfg = getMercadoPagoConfig();
-  const config: MPConfig = {
-    environment: cfg.env,
-    accessToken: cfg.accessToken,
-    publicKey: cfg.publicKey,
-    webhookSecret: cfg.webhookSecret,
-    webhookUrl: cfg.webhookUrl,
-  };
+  const config = await getEffectiveMPConfig();
 
   if (!config.accessToken) {
     throw new Error("MP: acceso denegado. Configura el Access Token en Admin > Payment Methods > Configuración de Mercado Pago.");
@@ -115,14 +145,7 @@ export async function createTransaction(input: CreateTransactionInput): Promise<
  * El payment_id viene en el webhook: data.id
  */
 export async function getTransaction(paymentId: string): Promise<TransactionResult> {
-  const cfg = getMercadoPagoConfig();
-  const config: MPConfig = {
-    environment: cfg.env,
-    accessToken: cfg.accessToken,
-    publicKey: cfg.publicKey,
-    webhookSecret: cfg.webhookSecret,
-    webhookUrl: cfg.webhookUrl,
-  };
+  const config = await getEffectiveMPConfig();
 
   // El endpoint de pagos es /v1/payments/{id}, no /preferences
   const baseUrl = "https://api.mercadopago.com/v1";
@@ -184,7 +207,7 @@ export async function verifyWebhookSignature(
   rawBody: string,
   signatureHeaders: Record<string, string>
 ): Promise<boolean> {
-  const secret = getMercadoPagoConfig().webhookSecret || "";
+  const secret = (await getEffectiveMPConfig()).webhookSecret || "";
 
   if (!secret) {
     console.error("[MP] Webhook secret no configurado en Admin > Payment Methods > Configuración de Mercado Pago");
