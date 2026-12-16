@@ -25,24 +25,22 @@ async function getEffectiveMPConfig(): Promise<MPConfig> {
   let webhookUrl = cfg.webhookUrl;
   let environment: MPEnvironment = cfg.env;
 
-  if (!accessToken || !webhookSecret) {
-    try {
-      const { createAdminClient } = await import("@/lib/supabase/admin");
-      const supabase = createAdminClient();
-      const { data } = await supabase
-        .from("payment_methods")
-        .select("verification_config")
-        .eq("id", "mercadopago")
-        .maybeSingle();
-      const dbCfg = (data?.verification_config as any) || {};
-      accessToken = dbCfg.accessToken || accessToken;
-      publicKey = dbCfg.publicKey || publicKey;
-      webhookSecret = dbCfg.webhookSecret || webhookSecret;
-      webhookUrl = dbCfg.webhookUrl || webhookUrl;
-      environment = dbCfg.env || environment;
-    } catch {
-      // Fallback silencioso
-    }
+  try {
+    const { createAdminClient } = await import("@/lib/supabase/admin");
+    const supabase = createAdminClient();
+    const { data } = await supabase
+      .from("payment_methods")
+      .select("verification_config")
+      .eq("id", "mercadopago")
+      .maybeSingle();
+    const dbCfg = (data?.verification_config as any) || {};
+    if (dbCfg.accessToken) accessToken = dbCfg.accessToken.trim();
+    if (dbCfg.publicKey) publicKey = dbCfg.publicKey.trim();
+    if (dbCfg.webhookSecret) webhookSecret = dbCfg.webhookSecret.trim();
+    if (dbCfg.webhookUrl) webhookUrl = dbCfg.webhookUrl.trim();
+    if (dbCfg.env) environment = dbCfg.env;
+  } catch {
+    // Fallback silencioso a env/archivo
   }
 
   return {
