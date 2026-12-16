@@ -2,6 +2,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { NextRequest, NextResponse } from 'next/server'
 import { getMercadoPagoConfig, saveMercadoPagoConfig, MercadoPagoConfig } from '@/config/mercadopago.config'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET(_req: NextRequest) {
   try {
     const config = getMercadoPagoConfig()
