@@ -836,7 +836,23 @@ export async function getAppConfig(key: string) {
 export async function getMercadoPagoConfigAction() {
   await requireAdmin();
   try {
-    const config = getMercadoPagoConfig();
+    const supabase = createAdminClient();
+    const { data } = await supabase
+      .from('payment_methods')
+      .select('verification_config')
+      .eq('id', 'mercadopago')
+      .maybeSingle();
+
+    const fileOrEnvConfig = getMercadoPagoConfig();
+    const dbConfig = (data?.verification_config as Partial<MercadoPagoConfig>) || {};
+
+    const config: MercadoPagoConfig = {
+      accessToken: dbConfig.accessToken || fileOrEnvConfig.accessToken || '',
+      publicKey: dbConfig.publicKey || fileOrEnvConfig.publicKey || '',
+      env: dbConfig.env || fileOrEnvConfig.env || 'sandbox',
+      webhookSecret: dbConfig.webhookSecret || fileOrEnvConfig.webhookSecret || '',
+      webhookUrl: dbConfig.webhookUrl || fileOrEnvConfig.webhookUrl || '',
+    };
     return { success: true, config };
   } catch (error: any) {
     return { success: false, error: error.message };
@@ -850,7 +866,22 @@ export async function saveMercadoPagoConfigAction(config: MercadoPagoConfig) {
     return { success: false, errors: validation.errors };
   }
   try {
-    saveMercadoPagoConfig(config);
+    const supabase = createAdminClient();
+    const { error } = await supabase
+      .from('payment_methods')
+      .update({ verification_config: config })
+      .eq('id', 'mercadopago');
+
+    if (error) {
+      return { success: false, errors: [error.message] };
+    }
+
+    try {
+      saveMercadoPagoConfig(config);
+    } catch {
+      // Ignorar en entornos serverless de solo lectura como Vercel
+    }
+
     return { success: true };
   } catch (error: any) {
     return { success: false, errors: [error.message || 'Error guardando configuración'] };
