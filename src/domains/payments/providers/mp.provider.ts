@@ -5,13 +5,16 @@
  */
 
 import type { CreateTransactionInput, TransactionResult } from "@/domains/payments/types";
+import { getMercadoPagoConfig } from "@/config/mercadopago.config";
 
 export type MPEnvironment = "sandbox" | "production";
 
 export interface MPConfig {
   environment: MPEnvironment;
-  accessToken: string;   // Token de acceso del dashboard de MP
-  publicKey?: string;    // Public key (opcional, para SDK frontend)
+  accessToken: string;
+  publicKey?: string;
+  webhookSecret?: string;
+  webhookUrl?: string;
 }
 
 /**
@@ -19,16 +22,25 @@ export interface MPConfig {
  * Esto genera una URL a la que redirigir al usuario para completar el pago.
  */
 export async function createTransaction(input: CreateTransactionInput): Promise<TransactionResult> {
-  const config = {
-    environment: (process.env.MP_ENV as MPEnvironment) || "sandbox",
-    accessToken: process.env.MP_ACCESS_TOKEN!,
+  const cfg = getMercadoPagoConfig();
+  const config: MPConfig = {
+    environment: cfg.env,
+    accessToken: cfg.accessToken,
+    publicKey: cfg.publicKey,
+    webhookSecret: cfg.webhookSecret,
+    webhookUrl: cfg.webhookUrl,
   };
 
-  if (config.environment === "sandbox" && !config.accessToken) {
-    throw new Error("MP: MP_ACCESS_TOKEN es requerido en modo sandbox");
+  if (!config.accessToken) {
+    throw new Error("MP: acceso denegado. Configura el Access Token en Admin > Payment Methods > Configuración de Mercado Pago.");
   }
 
-  const baseUrl = "https://api.mercadopago.com/v1"; // Mismo endpoint para sandbox y production
+  const baseUrl = "https://api.mercadopago.com/checkout"; // v1/preferences devuelve 404; /checkout/preferences sí existe
+
+  const siteUrl =
+    config.environment === "sandbox"
+      ? (input.returnUrl || process.env.NEXT_PUBLIC_URL || "http://localhost:3001")
+      : (process.env.NEXT_PUBLIC_URL || input.returnUrl || "http://localhost:3000");
 
   // Cuerpo de la petición para Mercado Pago
   // MP usa monto en float (ej. 15.50), no en cents como Wompi
@@ -52,11 +64,11 @@ export async function createTransaction(input: CreateTransactionInput): Promise<
       }}),
     },
     back_urls: {
-      success: `${process.env.NEXT_PUBLIC_URL || 'http://localhost:3000'}/pago/exitoso`,
-      failure: `${process.env.NEXT_PUBLIC_URL || 'http://localhost:3000'}/pago/fallido`,
-      pending: `${process.env.NEXT_PUBLIC_URL || 'http://localhost:3000'}/pago/pendiente`,
+      success: `${siteUrl}/pago/${input.reference}`,
+      failure: `${siteUrl}/pago/${input.reference}`,
+      pending: `${siteUrl}/pago/${input.reference}`,
     },
-    auto_return: "approved", // Redirigir automáticamente tras aprobar
+    ...(siteUrl.startsWith("https://") && { auto_return: "approved" }), // MP solo permite auto_return con HTTPS público
     reference: input.reference || `ticket_${Date.now()}`,
     external_reference: input.reference || `ticket_${Date.now()}`,
     payment_methods: {
@@ -65,7 +77,7 @@ export async function createTransaction(input: CreateTransactionInput): Promise<
       installments: Math.max(1, input.installments ?? 1),
     },
     // Configuración de notificaciones
-    notification_url: `${process.env.NEXT_PUBLIC_URL || 'http://localhost:3000'}/api/payments/mercadopago/webhook`,
+    notification_url: `${siteUrl}/api/payments/mercadopago/webhook`,
   };
 
   const res = await fetch(`${baseUrl}/preferences`, {
@@ -85,7 +97,7 @@ export async function createTransaction(input: CreateTransactionInput): Promise<
   const data = await res.json();
 
   // Retornar resultado unificado con URL de redirección
-  const paymentUrl = getPaymentUrl(data.id);
+  const paymentUrl = getPaymentUrl(data);
   return {
     id: data.id,
     status: "PENDING", // La preferencia siempre inicia en PENDING hasta que el usuario paga
@@ -103,9 +115,13 @@ export async function createTransaction(input: CreateTransactionInput): Promise<
  * El payment_id viene en el webhook: data.id
  */
 export async function getTransaction(paymentId: string): Promise<TransactionResult> {
-  const config = {
-    environment: (process.env.MP_ENV as MPEnvironment) || "sandbox",
-    accessToken: process.env.MP_ACCESS_TOKEN!,
+  const cfg = getMercadoPagoConfig();
+  const config: MPConfig = {
+    environment: cfg.env,
+    accessToken: cfg.accessToken,
+    publicKey: cfg.publicKey,
+    webhookSecret: cfg.webhookSecret,
+    webhookUrl: cfg.webhookUrl,
   };
 
   // El endpoint de pagos es /v1/payments/{id}, no /preferences
@@ -168,10 +184,10 @@ export async function verifyWebhookSignature(
   rawBody: string,
   signatureHeaders: Record<string, string>
 ): Promise<boolean> {
-  const secret = process.env.MP_WEBHOOK_SECRET || "";
+  const secret = getMercadoPagoConfig().webhookSecret || "";
 
   if (!secret) {
-    console.error("[MP] MP_WEBHOOK_SECRET no configurado en .env.local");
+    console.error("[MP] Webhook secret no configurado en Admin > Payment Methods > Configuración de Mercado Pago");
     return false;
   }
 
@@ -241,12 +257,12 @@ export async function verifyWebhookSignature(
  * Helper: Generar URL de redirección para pagar con MP
  * En el frontend, usarás esta URL en un <a href> o window.location
  */
-export function getPaymentUrl(preferenceId: string): string {
-  const env = (process.env.MP_ENV as MPEnvironment) || "sandbox";
+export function getPaymentUrl(data: any): string {
+  const env = getMercadoPagoConfig().env;
 
-  const baseUrl = env === "production"
-    ? "https://www.mercadopago.com"
-    : "https://sandbox.mercadopago.com";
+  if (env === "production") {
+    return data.init_point || `https://www.mercadopago.com/checkout/preference/${data.id}`;
+  }
 
-  return `${baseUrl}/checkout/preference/${preferenceId}`;
+  return data.sandbox_init_point || `https://sandbox.mercadopago.com/checkout/preference/${data.id}`;
 }

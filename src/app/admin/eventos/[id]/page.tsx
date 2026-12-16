@@ -3,7 +3,7 @@
 import { useState, useEffect, use } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { uploadImageAction } from "../../../actions";
+import { uploadImageAction, resetEventAction } from "../../../actions";
 import type { Event, EventFunction, Zone } from "@/lib/types";
 
 export default function EditEventPage({
@@ -496,6 +496,37 @@ function toIsoStringFromInput(inputVal: string | null | undefined): string | nul
                 className="btn btn-primary text-xs px-3 py-1.5 mt-2"
               >
                 Crear Función
+              </button>
+            </div>
+          </div>
+
+          {/* Zona de peligro: Resetear Evento */}
+          <div className="border-t border-red-500/20 pt-6 mt-6">
+            <div className="rounded-2xl border border-red-500/30 bg-red-950/20 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <h3 className="text-sm font-bold text-red-400">Resetear / Limpiar Evento</h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Elimina todas las ventas, órdenes y boletas de este evento y restaura el aforo y sillas a 0.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const confirmed = window.confirm(
+                    "⚠️ ¿Estás seguro de RESETEAR este evento?\n\nSe eliminarán TODAS las órdenes y boletas emitidas y el aforo volverá a 0. Esta acción no se puede deshacer."
+                  );
+                  if (!confirmed) return;
+                  const res = await resetEventAction(id);
+                  if (res.success) {
+                    alert(res.message);
+                    router.refresh();
+                  } else {
+                    alert("Error: " + res.error);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold shrink-0 transition-colors"
+              >
+                🗑️ Resetear Evento
               </button>
             </div>
           </div>

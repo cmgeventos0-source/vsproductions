@@ -3,6 +3,15 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
+import { getMercadoPagoConfigAction, saveMercadoPagoConfigAction } from '@/app/actions';
+
+type MercadoPagoConfig = {
+  accessToken: string;
+  publicKey?: string;
+  env: 'sandbox' | 'production';
+  webhookSecret: string;
+  webhookUrl?: string;
+};
 
 type PaymentMethod = {
   id: string;
@@ -126,6 +135,43 @@ export default function AdminPaymentMethodsPage() {
     instructions: '',
   });
   const [saving, setSaving] = useState(false);
+  const [mpConfig, setMpConfig] = useState<MercadoPagoConfig | null>(null);
+  const [mpLoading, setMpLoading] = useState(false);
+  const [showMpConfig, setShowMpConfig] = useState(false);
+  const [mpSaving, setMpSaving] = useState(false);
+  const [mpError, setMpError] = useState<string | null>(null);
+
+  async function loadMercadoPagoConfig() {
+    setMpLoading(true);
+    setMpError(null);
+    try {
+      const res = await getMercadoPagoConfigAction();
+      if (!res.success) throw new Error(res.error || 'Error cargando configuración');
+      if (res.config) {
+        setMpConfig(res.config);
+      }
+    } catch (e) {
+      setMpError(e instanceof Error ? e.message : 'Error cargando configuración');
+    } finally {
+      setMpLoading(false);
+    }
+  }
+
+  async function saveMercadoPagoConfig() {
+    if (!mpConfig) return;
+    setMpSaving(true);
+    setMpError(null);
+    try {
+      const res = await saveMercadoPagoConfigAction(mpConfig);
+      if (!res.success) throw new Error(res.errors?.join(', ') || 'Error guardando');
+      setNotice('✅ Configuración de Mercado Pago guardada');
+      setShowMpConfig(false);
+    } catch (e) {
+      setMpError(e instanceof Error ? e.message : 'Error guardando configuración');
+    } finally {
+      setMpSaving(false);
+    }
+  }
 
   async function verifyAdmin() {
     const supabase = createClient();
@@ -491,6 +537,41 @@ export default function AdminPaymentMethodsPage() {
           )}
         </div>
 
+        {/* Mercado Pago Configuration Section */}
+        <div className="card p-6 bg-[#0E0F1F]/80 border-white/10 backdrop-blur-xl">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-bold text-white uppercase tracking-wider">
+              Configuración de Mercado Pago
+            </h2>
+            <button
+              onClick={() => {
+                setShowMpConfig(true);
+                loadMercadoPagoConfig();
+              }}
+              className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-xs rounded-xl shadow-lg hover:scale-105 transition-all"
+            >
+              {mpConfig ? 'Editar Configuración' : 'Configurar'}
+            </button>
+          </div>
+
+          {mpConfig && (
+            <div className="space-y-2 text-xs text-slate-400 font-mono bg-[#0B0C1A]/50 p-3 rounded-xl">
+              <div className="flex gap-4 flex-wrap">
+                <span>Env: <strong className="text-emerald-300">{mpConfig.env}</strong></span>
+                <span>Token: <strong>{mpConfig.accessToken.slice(0, 12)}…</strong></span>
+                <span>Webhook: <strong>{mpConfig.webhookSecret.slice(0, 12)}…</strong></span>
+                {mpConfig.webhookUrl && <span>URL: <strong>{mpConfig.webhookUrl}</strong></span>}
+              </div>
+            </div>
+          )}
+
+          {mpError && (
+            <div className="mt-3 p-3 rounded-xl border-l-4 bg-red-500/10 border-red-500 text-red-300 text-xs">
+              ❌ {mpError}
+            </div>
+          )}
+        </div>
+
         {/* Nota de seguridad */}
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
           <p className="text-xs text-amber-200">
@@ -662,6 +743,128 @@ export default function AdminPaymentMethodsPage() {
                     <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                   )}
                   {editing ? 'Guardar Cambios' : 'Crear Método'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Configuración Mercado Pago */}
+      {showMpConfig && mpConfig && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 backdrop-blur-sm overflow-y-auto">
+          <div className="bg-[#0E0F1F] border border-white/10 rounded-3xl p-6 w-full max-w-md shadow-2xl space-y-4 my-8">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-white">Configuración de Mercado Pago</h2>
+              <button onClick={() => setShowMpConfig(false)} className="text-gray-400 hover:text-white text-lg leading-none" aria-label="Cerrar">
+                ✕
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveMercadoPagoConfig();
+              }}
+              className="space-y-4"
+            >
+              <div>
+                <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">
+                  Access Token <span className="text-red-400">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={mpConfig.accessToken}
+                  onChange={(e) => setMpConfig({ ...mpConfig!, accessToken: e.target.value })}
+                  required
+                  placeholder="APP_USR_xxx o TEST-xxx"
+                  className="input w-full"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Obténlo en <a href="https://www.mercadopago.com.co/developers/panel" target="_blank" rel="noopener" className="text-purple-300 hover:underline">Mercado Pago Developers</a>
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">
+                  Public Key
+                </label>
+                <input
+                  type="text"
+                  value={mpConfig.publicKey ?? ''}
+                  onChange={(e) => setMpConfig({ ...mpConfig!, publicKey: e.target.value })}
+                  placeholder="APP_USR_xxx o TEST-xxx"
+                  className="input w-full"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">
+                  Entorno <span className="text-red-400">*</span>
+                </label>
+                <select
+                  value={mpConfig.env}
+                  onChange={(e) => setMpConfig({ ...mpConfig!, env: e.target.value as 'sandbox' | 'production' })}
+                  className="input w-full"
+                >
+                  <option value="sandbox">Sandbox (pruebas)</option>
+                  <option value="production">Producción</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">
+                  Webhook Secret <span className="text-red-400">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={mpConfig.webhookSecret}
+                  onChange={(e) => setMpConfig({ ...mpConfig!, webhookSecret: e.target.value })}
+                  required
+                  placeholder="whsec_xxx"
+                  className="input w-full"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Configúralo en la sección de Webhooks del panel de desarrolladores
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">
+                  Webhook URL
+                </label>
+                <input
+                  type="text"
+                  value={mpConfig.webhookUrl ?? ''}
+                  onChange={(e) => setMpConfig({ ...mpConfig!, webhookUrl: e.target.value })}
+                  placeholder="https://tudominio.com/api/payments/mercadopago/webhook"
+                  className="input w-full"
+                />
+              </div>
+
+              {mpError && (
+                <div className="p-3 rounded-xl border-l-4 bg-red-500/10 border-red-500 text-red-300 text-xs">
+                  ❌ {mpError}
+                </div>
+              )}
+
+              <div className="flex gap-2 justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowMpConfig(false)}
+                  className="px-4 py-2 text-xs font-bold text-slate-300 border border-white/10 rounded-xl hover:bg-white/10"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={mpSaving}
+                  className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-xs rounded-xl shadow-lg disabled:opacity-50 flex items-center gap-2"
+                >
+                  {mpSaving && (
+                    <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  )}
+                  Guardar Configuración
                 </button>
               </div>
             </form>

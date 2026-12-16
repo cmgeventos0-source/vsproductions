@@ -108,12 +108,6 @@ export default async function Header() {
               >
                 Ingresar
               </Link>
-              <Link
-                href="/registro"
-                className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 via-pink-600 to-purple-600 bg-size-200 px-5 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-purple-600/30 transition-all hover:scale-105 hover:shadow-purple-600/50"
-              >
-                Registrarse ✨
-              </Link>
             </div>
           )}
         </div>

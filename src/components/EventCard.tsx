@@ -1,20 +1,52 @@
+"use client";
+
+import { useRef } from "react";
 import Link from "next/link";
 import type { Event } from "@/lib/types";
 import { formatCOP, formatDate } from "@/lib/format";
 import { getZonePricing } from "@/lib/pricing";
 
 export default function EventCard({ event }: { event: Event }) {
+  const cardRef = useRef<HTMLAnchorElement | null>(null);
   const fn = event.functions?.[0] ?? event.next_function;
   const allZones = event.functions?.flatMap((f) => f.zones ?? []) ?? [];
   const pricings = allZones.map((z) => getZonePricing(z));
   const hasPresale = pricings.some((p) => p.isPresale);
   const minPrice = pricings.length > 0 ? Math.min(...pricings.map((p) => p.currentPrice)) : undefined;
 
+  const handleMouseMove = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    const el = cardRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    const y = (e.clientY - r.top) / r.height;
+    el.style.setProperty("--gx", `${x * 100}%`);
+    el.style.setProperty("--gy", `${y * 100}%`);
+    el.style.transform = `perspective(800px) rotateY(${(x - 0.5) * 18}deg) rotateX(${(0.5 - y) * 18}deg) scale(1.03)`;
+  };
+
+  const handleMouseLeave = () => {
+    const el = cardRef.current;
+    if (!el) return;
+    el.style.transform = "";
+  };
+
   return (
     <Link
+      ref={cardRef}
       href={`/eventos/${event.slug}`}
-      className="group relative flex flex-col overflow-hidden rounded-3xl border border-white/[0.08] bg-[#0E0F1F]/70 backdrop-blur-xl transition-all duration-500 hover:-translate-y-2 hover:border-purple-500/40 hover:shadow-[0_12px_40px_rgba(139,92,246,0.25)]"
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      className="group relative flex flex-col overflow-hidden rounded-3xl border border-white/[0.08] bg-[#0E0F1F]/70 backdrop-blur-xl transition-[border-color,box-shadow] duration-300 hover:border-purple-500/50 hover:shadow-[0_20px_50px_rgba(168,85,247,0.3)]"
+      style={{ willChange: "transform", transition: "transform 0.15s ease-out, border-color 0.3s, box-shadow 0.3s" }}
     >
+      {/* Brillo radial siguiendo el cursor */}
+      <div
+        className="pointer-events-none absolute inset-0 z-20 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+        style={{
+          background: "radial-gradient(circle at var(--gx, 50%) var(--gy, 50%), rgba(255,255,255,0.18), transparent 55%)",
+        }}
+      />
       {/* Image Container */}
       <div className="relative aspect-[16/11] overflow-hidden bg-slate-900">
         {/* eslint-disable-next-line @next/next/no-img-element */}

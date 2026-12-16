@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { generateSecureTicketCode } from "@/lib/ticket-utils";
 import { getZonePricing, getZoneMinorPrice, getZonePackagePromo } from "@/lib/pricing";
 import { EmailService } from "@/lib/services/emailService";
+import { getMercadoPagoConfig, saveMercadoPagoConfig, validateMercadoPagoConfig, MercadoPagoConfig } from "@/config/mercadopago.config";
 
 export async function signOut() {
   const supabase = await createClient();
@@ -828,8 +829,32 @@ export async function getAppConfig(key: string) {
     .select("value")
     .eq("key", key)
     .single();
-    
+
   return data?.value || null;
+}
+
+export async function getMercadoPagoConfigAction() {
+  await requireAdmin();
+  try {
+    const config = getMercadoPagoConfig();
+    return { success: true, config };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function saveMercadoPagoConfigAction(config: MercadoPagoConfig) {
+  await requireAdmin();
+  const validation = validateMercadoPagoConfig(config);
+  if (!validation.valid) {
+    return { success: false, errors: validation.errors };
+  }
+  try {
+    saveMercadoPagoConfig(config);
+    return { success: true };
+  } catch (error: any) {
+    return { success: false, errors: [error.message || 'Error guardando configuración'] };
+  }
 }
 
 export async function generateTicketsForOrder(orderId: string) {
@@ -1572,4 +1597,73 @@ export async function resendTicketsEmailAction(orderId: string) {
   }
 
   return { success: true, message: `Boletas reenviadas con éxito a ${order.email}` };
+}
+
+export async function resetEventAction(eventId: string) {
+  await requireAdmin();
+  const supabase = createAdminClient();
+
+  // 1. Obtener las funciones del evento
+  const { data: functions, error: fnErr } = await supabase
+    .from("event_functions")
+    .select("id")
+    .eq("event_id", eventId);
+
+  if (fnErr) {
+    return { success: false, error: fnErr.message };
+  }
+
+  const functionIds = (functions || []).map((f) => f.id);
+  if (functionIds.length === 0) {
+    return { success: true, message: "El evento no tiene funciones para resetear." };
+  }
+
+  // 2. Obtener order_ids asociados a esas funciones
+  const { data: orderItems } = await supabase
+    .from("order_items")
+    .select("order_id")
+    .in("function_id", functionIds);
+
+  const orderIds = Array.from(new Set((orderItems || []).map((i) => i.order_id).filter(Boolean)));
+
+  // 3. Eliminar boletas de esas funciones
+  const { error: ticketsErr } = await supabase
+    .from("tickets")
+    .delete()
+    .in("function_id", functionIds);
+
+  if (ticketsErr) {
+    return { success: false, error: "Error eliminando boletas: " + ticketsErr.message };
+  }
+
+  // 4. Eliminar items de órdenes y órdenes asociadas
+  if (orderIds.length > 0) {
+    await supabase.from("order_items").delete().in("order_id", orderIds);
+    await supabase.from("orders").delete().in("id", orderIds);
+  }
+
+  // 5. Resetear sold_count de zonas a 0
+  const { error: zonesErr } = await supabase
+    .from("zones")
+    .update({ sold_count: 0 })
+    .in("function_id", functionIds);
+
+  if (zonesErr) {
+    return { success: false, error: "Error reseteando zonas: " + zonesErr.message };
+  }
+
+  // 6. Liberar sillas asignadas
+  const { error: seatsErr } = await supabase
+    .from("seats")
+    .update({ status: "available", hold_expires_at: null })
+    .in("function_id", functionIds);
+
+  if (seatsErr) {
+    return { success: false, error: "Error liberando sillas: " + seatsErr.message };
+  }
+
+  return {
+    success: true,
+    message: `Evento reseteado: ${orderIds.length} órdenes eliminadas, aforos y sillas restaurados a 0.`,
+  };
 }

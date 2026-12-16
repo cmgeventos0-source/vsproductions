@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import EventCard from "../components/EventCard";
+import { Hero3DBackground } from "../components/Hero3DBackground";
 import type { Event, Category } from "@/lib/types";
 import type { Metadata } from "next";
 
@@ -90,6 +91,7 @@ export default async function Home() {
     <div className="min-h-screen">
       {/* ── HERO ── */}
       <section className="relative overflow-hidden pt-12 pb-24 lg:pt-20 lg:pb-32">
+        <Hero3DBackground />
         {/* Glow ambient background elements */}
         <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 h-[600px] w-[900px] rounded-full bg-gradient-to-b from-violet-600/30 via-pink-600/20 to-transparent blur-[120px] opacity-70" />
         <div className="pointer-events-none absolute top-1/4 -left-48 h-[400px] w-[400px] rounded-full bg-cyan-500/20 blur-[100px]" />
@@ -105,14 +107,39 @@ export default async function Home() {
             ⚡ Boletería Digital Inteligente en Colombia
           </div>
 
-          {/* Main Title */}
-          <h1
-            className="animate-fade-up mx-auto max-w-5xl text-5xl font-black leading-[1.08] tracking-tight sm:text-7xl lg:text-8xl text-white"
-            style={{ animationDelay: "0.1s" }}
-          >
-            Tu entrada a los{" "}
-            <span className="bg-gradient-to-r from-violet-400 via-pink-400 to-amber-300 bg-clip-text text-transparent drop-shadow-sm">
-              mejores eventos
+          {/* Main Title (letra por letra como el HTML) */}
+          <h1 className="mx-auto max-w-5xl text-5xl font-black leading-[1.04] tracking-tight sm:text-7xl lg:text-8xl text-white">
+            <span className="block" style={{ perspective: "600px" }}>
+              {"Tu entrada a los".split("").map((ch, idx) => (
+                <span
+                  key={idx}
+                  className="inline-block"
+                  style={{
+                    width: ch === " " ? "0.3em" : undefined,
+                    animation: `ci 0.9s cubic-bezier(.2,.9,.2,1) both`,
+                    animationDelay: `${0.15 + idx * 0.04}s`,
+                  }}
+                >
+                  {ch === " " ? "\u00a0" : ch}
+                </span>
+              ))}
+            </span>
+            <span className="block" style={{ perspective: "600px" }}>
+              {"mejores eventos".split("").map((ch, idx) => (
+                <span
+                  key={idx}
+                  className="inline-block bg-clip-text text-transparent"
+                  style={{
+                    width: ch === " " ? "0.3em" : undefined,
+                    backgroundImage: "linear-gradient(90deg, #a855f7, #ec4899, #facc15, #22d3ee, #a855f7)",
+                    backgroundSize: "300% 100%",
+                    animation: `ci 0.9s cubic-bezier(.2,.9,.2,1) both, flow 4s linear infinite`,
+                    animationDelay: `${0.75 + idx * 0.04}s, ${-idx * 0.25}s`,
+                  }}
+                >
+                  {ch === " " ? "\u00a0" : ch}
+                </span>
+              ))}
             </span>
           </h1>
 
@@ -123,28 +150,37 @@ export default async function Home() {
             Conciertos, teatro, festivales y deportes en vivo. Compra tus entradas con acceso seguro mediante código QR dinámico.
           </p>
 
-          {/* Search Bar Container */}
+          {/* Search Bar Container con borde neón giratorio */}
           <form
             action="/eventos"
             method="get"
-            className="animate-fade-up mx-auto mt-10 flex max-w-3xl flex-col sm:flex-row gap-3 rounded-3xl border border-white/[0.12] bg-[#0E0F1F]/80 p-2.5 shadow-[0_20px_50px_rgba(0,0,0,0.5)] backdrop-blur-2xl"
+            className="animate-fade-up relative mx-auto mt-10 max-w-3xl rounded-3xl p-[2px] overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.5)]"
             style={{ animationDelay: "0.3s" }}
           >
-            <div className="relative flex-1 flex items-center px-3">
-              <span className="text-xl text-slate-400 mr-3">🔍</span>
-              <input
-                name="q"
-                placeholder="Busca artistas, eventos o ciudad..."
-                className="w-full bg-transparent text-sm sm:text-base font-semibold text-white placeholder-slate-400 focus:outline-none"
-              />
+            <div
+              className="pointer-events-none absolute -inset-[100%] animate-spin"
+              style={{
+                background: "conic-gradient(from 0deg, transparent 55%, #a855f7, #ec4899, #facc15, transparent)",
+                animationDuration: "3s",
+              }}
+            />
+            <div className="relative flex flex-col sm:flex-row gap-3 rounded-[22px] bg-[#0d0b1a] p-2.5 backdrop-blur-2xl">
+              <div className="relative flex-1 flex items-center px-3">
+                <span className="text-xl text-slate-400 mr-3">🔍</span>
+                <input
+                  name="q"
+                  placeholder="Busca artistas, eventos o ciudad..."
+                  className="w-full bg-transparent text-sm sm:text-base font-semibold text-white placeholder-slate-400 focus:outline-none"
+                />
+              </div>
+              <button
+                className="group flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-purple-600 to-pink-600 px-8 py-4 text-sm font-extrabold text-white shadow-lg shadow-purple-600/30 transition-all hover:scale-[1.02] hover:shadow-purple-600/50 active:scale-100 shrink-0"
+                type="submit"
+              >
+                <span>Buscar Boletas</span>
+                <span className="transition-transform group-hover:translate-x-1">→</span>
+              </button>
             </div>
-            <button
-              className="group flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-purple-600 to-pink-600 px-8 py-4 text-sm font-extrabold text-white shadow-lg shadow-purple-600/30 transition-all hover:scale-[1.02] hover:shadow-purple-600/50 active:scale-100 shrink-0"
-              type="submit"
-            >
-              <span>Buscar Boletas</span>
-              <span className="transition-transform group-hover:translate-x-1">→</span>
-            </button>
           </form>
 
           {/* Category Chips */}
@@ -188,6 +224,41 @@ export default async function Home() {
           </div>
         </div>
       </section>
+
+      {/* ── MARQUESINAS INCLINADAS DE CIUDADES ── */}
+      <style>{`
+        @keyframes ci {
+          from { opacity: 0; transform: translateY(70px) rotateX(-100deg) scale(0.5); filter: blur(14px); }
+          to { opacity: 1; transform: none; filter: blur(0); }
+        }
+        @keyframes flow {
+          to { background-position: 300% 0; }
+        }
+        @keyframes mq {
+          to { transform: translateX(-50%); }
+        }
+      `}</style>
+      <div className="relative z-[3] my-8 overflow-hidden border-y border-white/15 bg-[#0d0b1acc] py-3.5 -rotate-2">
+        <div
+          className="flex w-max whitespace-nowrap text-2xl sm:text-3xl font-black tracking-[2px] text-transparent"
+          style={{
+            WebkitTextStroke: "1px rgba(255,255,255,0.6)",
+            animation: "mq 22s linear infinite",
+          }}
+        >
+          {"BOGOTÁ ✦ MEDELLÍN ✦ CALI ✦ BARRANQUILLA ✦ BUCARAMANGA ✦ CARTAGENA ✦ ".repeat(8)}
+        </div>
+      </div>
+      <div className="relative z-[3] -mt-4 mb-10 overflow-hidden border-y border-white/15 bg-[#0d0b1acc] py-3.5 rotate-[1.5deg]">
+        <div
+          className="flex w-max whitespace-nowrap text-2xl sm:text-3xl font-black tracking-[2px] bg-gradient-to-r from-purple-400 via-pink-500 to-yellow-400 bg-clip-text text-transparent"
+          style={{
+            animation: "mq 22s linear infinite reverse",
+          }}
+        >
+          {"BOGOTÁ ✦ MEDELLÍN ✦ CALI ✦ BARRANQUILLA ✦ BUCARAMANGA ✦ CARTAGENA ✦ ".repeat(8)}
+        </div>
+      </div>
 
       {/* ── FEATURED EVENTS ── */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16">
@@ -280,23 +351,50 @@ export default async function Home() {
 
       {/* ── CTA BANNER ── */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pb-24">
-        <div className="relative overflow-hidden rounded-3xl border border-purple-500/30 bg-gradient-to-r from-purple-950/60 via-slate-900/90 to-pink-950/60 p-10 sm:p-16 text-center shadow-2xl backdrop-blur-2xl">
-          <div className="pointer-events-none absolute -left-20 -top-20 h-64 w-64 rounded-full bg-purple-600/30 blur-3xl" />
-          <div className="pointer-events-none absolute -right-20 -bottom-20 h-64 w-64 rounded-full bg-pink-600/30 blur-3xl" />
+        <div className="group relative overflow-hidden rounded-3xl border border-purple-500/30 bg-gradient-to-br from-slate-950 via-purple-950/50 to-slate-950 p-10 sm:p-16 text-center shadow-2xl shadow-purple-950/30 backdrop-blur-2xl">
+          {/* Luces de escenario animadas */}
+          <div className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-purple-600/30 blur-3xl animate-pulse" />
+          <div className="pointer-events-none absolute -right-24 -bottom-24 h-72 w-72 rounded-full bg-pink-600/30 blur-3xl animate-pulse" style={{ animationDelay: "1s" }} />
+          <div className="pointer-events-none absolute left-1/2 top-0 h-40 w-80 -translate-x-1/2 rounded-full bg-indigo-500/20 blur-3xl animate-pulse" style={{ animationDelay: "0.5s" }} />
+
+          {/* Íconos flotantes de eventos */}
+          <span className="pointer-events-none absolute left-8 top-8 hidden sm:inline-flex text-3xl opacity-30 animate-bounce" style={{ animationDuration: "3.2s" }}>
+            🎟️
+          </span>
+          <span className="pointer-events-none absolute right-10 top-10 hidden sm:inline-flex text-3xl opacity-30 animate-bounce" style={{ animationDuration: "2.8s", animationDelay: "0.4s" }}>
+            🎤
+          </span>
+          <span className="pointer-events-none absolute left-14 bottom-10 hidden sm:inline-flex text-2xl opacity-25 animate-bounce" style={{ animationDuration: "3.5s", animationDelay: "0.8s" }}>
+            🎶
+          </span>
+          <span className="pointer-events-none absolute right-16 bottom-8 hidden sm:inline-flex text-2xl opacity-25 animate-bounce" style={{ animationDuration: "3s", animationDelay: "0.2s" }}>
+            ✨
+          </span>
+
+          <div className="relative inline-flex items-center gap-2 rounded-full border border-purple-400/30 bg-purple-500/15 px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-purple-200 mb-5">
+            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
+            Producción de Eventos & Conciertos
+          </div>
 
           <h2 className="relative text-3xl sm:text-5xl font-black tracking-tight text-white">
-            ¿Eres organizador de eventos?
+            ¿Eres organizador de{" "}
+            <span className="bg-gradient-to-r from-purple-400 via-pink-400 to-amber-300 bg-clip-text text-transparent">
+              eventos
+            </span>
+            ?
           </h2>
           <p className="relative mx-auto mt-4 max-w-xl text-slate-300 font-medium text-base sm:text-lg">
             Administra tus funciones, zonas de silletería, códigos promocionales y ventas en tiempo real con nuestra plataforma.
           </p>
           <div className="relative mt-8 flex flex-wrap justify-center gap-4">
-            <Link
-              href="/registro"
-              className="rounded-2xl bg-gradient-to-r from-purple-600 to-pink-600 px-8 py-4 text-sm font-extrabold text-white shadow-xl shadow-purple-600/30 transition-all hover:scale-105"
+            <a
+              href="https://wa.me/573007835075?text=Hola%2C%20soy%20organizador%20de%20eventos%20y%20quiero%20informaci%C3%B3n%20para%20usar%20la%20plataforma%20de%20boleter%C3%ADa."
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-2xl bg-gradient-to-r from-emerald-500 to-green-600 px-8 py-4 text-sm font-extrabold text-white shadow-xl shadow-emerald-600/30 transition-all hover:scale-105 hover:shadow-emerald-500/50"
             >
-              Crear Cuenta Gratis →
-            </Link>
+              Contactar por WhatsApp →
+            </a>
             <Link
               href="/eventos"
               className="rounded-2xl border border-white/20 bg-white/10 px-8 py-4 text-sm font-extrabold text-white backdrop-blur-md transition-all hover:bg-white/20"

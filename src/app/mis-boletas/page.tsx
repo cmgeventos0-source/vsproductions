@@ -3,30 +3,6 @@ import TicketLookupView from "../../components/TicketLookupView";
 import type { Ticket } from "@/lib/types";
 
 export default async function MisBoletasPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  let initialTickets: Ticket[] = [];
-
-  if (user) {
-    const { data: tickets } = await supabase
-      .from("tickets")
-      .select(`
-        *,
-        zone:zones(*),
-        seat:seats(*),
-        function:event_functions(
-          *,
-          event:events(*)
-        )
-      `)
-      .order("issued_at", { ascending: false });
-
-    initialTickets = (tickets as Ticket[]) ?? [];
-  }
-
   return (
     <div className="py-10">
       <div className="mx-auto max-w-7xl px-4">
@@ -37,7 +13,7 @@ export default async function MisBoletasPage() {
           </p>
         </div>
 
-        <TicketLookupView initialTickets={initialTickets} isLoggedIn={!!user} />
+        <TicketLookupView initialTickets={[]} isLoggedIn={false} />
       </div>
     </div>
   );

@@ -8,6 +8,7 @@ export interface CreateTransactionInput {
   cardToken?: string;
   installments?: number;
   provider?: PaymentProvider;
+  returnUrl?: string;
   customerData?: {
     full_name?: string;
     phone_number?: string;

@@ -23,6 +23,7 @@ export async function POST(request: Request) {
 
     const totalInCents = Math.round(order.total * 100);
     const reference = order.payment_ref || order.id;
+    const requestOrigin = request.headers.get('origin') || new URL(request.url).origin;
 
     // Usar el servicio unificado para crear la transacción con Mercado Pago
     const result = await createTransaction({
@@ -31,6 +32,7 @@ export async function POST(request: Request) {
       reference: reference,
       currency: 'COP',
       provider: 'mercadopago',
+      returnUrl: requestOrigin,
       customerData: {
         full_name: order.customer_name,
         phone_number: order.customer_phone,
