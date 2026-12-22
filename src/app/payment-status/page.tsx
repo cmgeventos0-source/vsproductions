@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { formatCOP } from '@/lib/format'
 import { CheckCircle2, Clock, AlertCircle, Loader2 } from 'lucide-react'
@@ -17,6 +18,8 @@ type Order = {
 }
 
 export default function PaymentStatusPage() {
+  const searchParams = useSearchParams()
+  const refParam = searchParams.get('ref')
   const [orders, setOrders] = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
@@ -27,6 +30,17 @@ export default function PaymentStatusPage() {
     const interval = setInterval(loadOrders, 5000) // Refresh every 5 seconds
     return () => clearInterval(interval)
   }, [])
+
+  // Highlight order if ref is present
+  useEffect(() => {
+    if (refParam && orders.length > 0) {
+      const order = orders.find(o => o.id === refParam || o.payment_ref === refParam)
+      if (order) {
+        setSelectedOrder(order)
+        setShowUploadModal(true)
+      }
+    }
+  }, [refParam, orders])
 
   async function loadOrders() {
     try {

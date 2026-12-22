@@ -10,16 +10,20 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Falta cartId o orderId' }, { status: 400 });
     }
 
-    const publicKey = process.env.WOMPI_PUBLIC_KEY || process.env.NEXT_PUBLIC_WOMPI_PUBLIC_KEY;
-    const integritySecret = process.env.WOMPI_INTEGRITY_SECRET;
-
-    // Obtener credenciales de fallback si no están en ENV
+    // Obtener credenciales desde el panel admin (wompi_config) con fallback a ENV
     const config = await getAppConfig('wompi_config');
-    const finalPublicKey = publicKey || config?.publicKey;
-    const finalIntegritySecret = integritySecret || config?.integritySecret || '';
+    const envPublicKey = process.env.WOMPI_PUBLIC_KEY || process.env.NEXT_PUBLIC_WOMPI_PUBLIC_KEY;
+    const isValidEnvKey = (k?: string) => !!k && !k.includes('your_') && !k.includes('___');
+    const finalPublicKey = config?.publicKey || (isValidEnvKey(envPublicKey) ? envPublicKey : '');
+    const finalIntegritySecret =
+      config?.integritySecret ||
+      (isValidEnvKey(process.env.WOMPI_INTEGRITY_SECRET) ? process.env.WOMPI_INTEGRITY_SECRET : '');
 
     if (!finalPublicKey) {
       return NextResponse.json({ error: 'Configuración de llave pública Wompi no encontrada' }, { status: 500 });
+    }
+    if (!finalIntegritySecret) {
+      return NextResponse.json({ error: 'Configuración de llave de integridad (WOMPI_INTEGRITY_SECRET) no encontrada' }, { status: 500 });
     }
 
     const supabase = await createClient();
@@ -72,7 +76,7 @@ export async function POST(request: Request) {
     );
 
     const origin = request.headers.get('origin') || process.env.NEXT_PUBLIC_APP_URL || 'https://boleteria.co';
-    const redirectUrl = `${origin}/payment-status?ref=${encodeURIComponent(reference)}`;
+    const redirectUrl = `${origin}/payment-result?ref=${encodeURIComponent(reference)}`;
 
     const checkoutUrl = new URL('https://checkout.wompi.co/p/');
     checkoutUrl.searchParams.set('public-key', finalPublicKey);

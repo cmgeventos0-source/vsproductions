@@ -3,7 +3,21 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
-import { getMercadoPagoConfigAction, saveMercadoPagoConfigAction } from '@/app/actions';
+import {
+  getMercadoPagoConfigAction,
+  saveMercadoPagoConfigAction,
+  getAppConfig,
+  saveAppConfig,
+} from '@/app/actions';
+
+type WompiConfig = {
+  publicKey: string;
+  privateKey: string;
+  integritySecret: string;
+  eventSecret: string;
+  environment: 'sandbox' | 'production';
+  webhookUrl: string;
+};
 
 type MercadoPagoConfig = {
   accessToken: string;
@@ -140,6 +154,54 @@ export default function AdminPaymentMethodsPage() {
   const [showMpConfig, setShowMpConfig] = useState(false);
   const [mpSaving, setMpSaving] = useState(false);
   const [mpError, setMpError] = useState<string | null>(null);
+
+  const [wompiConfig, setWompiConfig] = useState<WompiConfig>({
+    publicKey: '',
+    privateKey: '',
+    integritySecret: '',
+    eventSecret: '',
+    environment: 'sandbox',
+    webhookUrl: '',
+  });
+  const [wompiLoaded, setWompiLoaded] = useState(false);
+  const [showWompiConfig, setShowWompiConfig] = useState(false);
+  const [wompiSaving, setWompiSaving] = useState(false);
+  const [wompiError, setWompiError] = useState<string | null>(null);
+
+  async function loadWompiConfig() {
+    setWompiError(null);
+    try {
+      const data = await getAppConfig('wompi_config');
+      if (data) {
+        setWompiConfig({
+          publicKey: data.publicKey ?? '',
+          privateKey: data.privateKey ?? '',
+          integritySecret: data.integritySecret ?? '',
+          eventSecret: data.eventSecret ?? '',
+          environment: data.environment === 'production' || data.environment === 'prod' ? 'production' : 'sandbox',
+          webhookUrl: data.webhookUrl ?? '',
+        });
+      }
+      setWompiLoaded(true);
+    } catch (e) {
+      setWompiError(e instanceof Error ? e.message : 'Error cargando configuración de Wompi');
+    }
+  }
+
+  async function saveWompiConfig() {
+    setWompiSaving(true);
+    setWompiError(null);
+    try {
+      await saveAppConfig('wompi_config', wompiConfig);
+      setWompiLoaded(true);
+      setNotice('✅ Configuración de Wompi guardada');
+      setShowWompiConfig(false);
+    } catch (e) {
+      setWompiError(e instanceof Error ? e.message : 'Error guardando configuración de Wompi');
+    } finally {
+      setWompiSaving(false);
+    }
+  }
 
   async function loadMercadoPagoConfig() {
     setMpLoading(true);
@@ -572,6 +634,49 @@ export default function AdminPaymentMethodsPage() {
           )}
         </div>
 
+        {/* Wompi Configuration Section */}
+        <div className="card p-6 bg-[#0E0F1F]/80 border-white/10 backdrop-blur-xl">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-sm font-bold text-white uppercase tracking-wider">
+                Configuración de Wompi (Colombia)
+              </h2>
+              <p className="text-xs text-slate-400 mt-1">
+                Configura el modo (sandbox/producción) y las llaves desde Desarrolladores → Llaves en tu Dashboard de Wompi.
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                setShowWompiConfig(true);
+                void loadWompiConfig();
+              }}
+              className="px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold text-xs rounded-xl shadow-lg hover:scale-105 transition-all shrink-0"
+            >
+              {wompiLoaded && wompiConfig.publicKey ? 'Editar Configuración' : 'Configurar'}
+            </button>
+          </div>
+
+          {wompiLoaded && wompiConfig.publicKey && (
+            <div className="space-y-2 text-xs text-slate-400 font-mono bg-[#0B0C1A]/50 p-3 rounded-xl">
+              <div className="flex gap-4 flex-wrap">
+                <span>Env: <strong className="text-purple-300">{wompiConfig.environment}</strong></span>
+                <span>Public: <strong>{wompiConfig.publicKey.slice(0, 14)}…</strong></span>
+                <span>Integrity: <strong>{wompiConfig.integritySecret ? 'Configurada' : 'Faltante'}</strong></span>
+                <span>Events: <strong>{wompiConfig.eventSecret ? 'Configurada' : 'Faltante'}</strong></span>
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Webhook URL: <strong className="text-slate-300">{typeof window !== 'undefined' ? `${window.location.origin}/api/payments/webhook` : '/api/payments/webhook'}</strong>
+              </div>
+            </div>
+          )}
+
+          {wompiError && (
+            <div className="mt-3 p-3 rounded-xl border-l-4 bg-red-500/10 border-red-500 text-red-300 text-xs">
+              ❌ {wompiError}
+            </div>
+          )}
+        </div>
+
         {/* Nota de seguridad */}
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
           <p className="text-xs text-amber-200">
@@ -862,6 +967,155 @@ export default function AdminPaymentMethodsPage() {
                   className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-xs rounded-xl shadow-lg disabled:opacity-50 flex items-center gap-2"
                 >
                   {mpSaving && (
+                    <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  )}
+                  Guardar Configuración
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Configuración Wompi */}
+      {showWompiConfig && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 backdrop-blur-sm overflow-y-auto">
+          <div className="bg-[#0E0F1F] border border-white/10 rounded-3xl p-6 w-full max-w-md shadow-2xl space-y-4 my-8">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-white">Configuración de Wompi</h2>
+              <button
+                onClick={() => setShowWompiConfig(false)}
+                className="text-gray-400 hover:text-white text-lg leading-none"
+                aria-label="Cerrar"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveWompiConfig();
+              }}
+              className="space-y-4"
+            >
+              <div>
+                <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">
+                  Entorno (WOMPI_ENV) <span className="text-red-400">*</span>
+                </label>
+                <select
+                  value={wompiConfig.environment}
+                  onChange={(e) =>
+                    setWompiConfig({
+                      ...wompiConfig,
+                      environment: e.target.value as 'sandbox' | 'production',
+                    })
+                  }
+                  className="input w-full"
+                >
+                  <option value="sandbox" className="bg-[#0E0F1F]">Sandbox (Pruebas)</option>
+                  <option value="production" className="bg-[#0E0F1F]">Producción</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">
+                  Llave Pública (WOMPI_PUBLIC_KEY) <span className="text-red-400">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={wompiConfig.publicKey}
+                  onChange={(e) => setWompiConfig({ ...wompiConfig, publicKey: e.target.value })}
+                  required
+                  placeholder="pub_test_... o pub_prod_..."
+                  className="input w-full font-mono text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">
+                  Llave Privada (WOMPI_PRIVATE_KEY) <span className="text-red-400">*</span>
+                </label>
+                <input
+                  type="password"
+                  value={wompiConfig.privateKey}
+                  onChange={(e) => setWompiConfig({ ...wompiConfig, privateKey: e.target.value })}
+                  required
+                  placeholder="prv_test_... o prv_prod_..."
+                  className="input w-full font-mono text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">
+                  Secreto de Integridad (WOMPI_INTEGRITY_SECRET) <span className="text-red-400">*</span>
+                </label>
+                <input
+                  type="password"
+                  value={wompiConfig.integritySecret}
+                  onChange={(e) => setWompiConfig({ ...wompiConfig, integritySecret: e.target.value })}
+                  required
+                  placeholder="test_integrity_... o prod_integrity_..."
+                  className="input w-full font-mono text-xs"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Obligatorio para firmar el Web Checkout con SHA-256.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">
+                  Secreto de Eventos (WOMPI_EVENT_SECRET) <span className="text-red-400">*</span>
+                </label>
+                <input
+                  type="password"
+                  value={wompiConfig.eventSecret}
+                  onChange={(e) => setWompiConfig({ ...wompiConfig, eventSecret: e.target.value })}
+                  required
+                  placeholder="test_events_... o prod_events_..."
+                  className="input w-full font-mono text-xs"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Usado para validar la firma de los webhooks enviados por Wompi.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">
+                  URL de Eventos (Webhook)
+                </label>
+                <input
+                  type="text"
+                  value={wompiConfig.webhookUrl || (typeof window !== 'undefined' ? `${window.location.origin}/api/payments/webhook` : '')}
+                  onChange={(e) => setWompiConfig({ ...wompiConfig, webhookUrl: e.target.value })}
+                  placeholder="https://tudominio.com/api/payments/webhook"
+                  className="input w-full font-mono text-xs text-slate-300"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Copia esta URL en el Dashboard de Wompi → Desarrolladores → URL de eventos.
+                </p>
+              </div>
+
+              {wompiError && (
+                <div className="p-3 rounded-xl border-l-4 bg-red-500/10 border-red-500 text-red-300 text-xs">
+                  ❌ {wompiError}
+                </div>
+              )}
+
+              <div className="flex gap-2 justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowWompiConfig(false)}
+                  className="px-4 py-2 text-xs font-bold text-slate-300 border border-white/10 rounded-xl hover:bg-white/10"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={wompiSaving}
+                  className="px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold text-xs rounded-xl shadow-lg disabled:opacity-50 flex items-center gap-2"
+                >
+                  {wompiSaving && (
                     <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                   )}
                   Guardar Configuración

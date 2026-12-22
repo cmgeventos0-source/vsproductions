@@ -148,9 +148,10 @@ export async function generateIntegritySignature(
 // Verifica la firma del webhook de Wompi
 export async function verifyWebhookSignature(
   eventObj: any,
-  rawBody?: string
+  rawBody?: string,
+  secretOverride?: string
 ): Promise<boolean> {
-  const secret = process.env.WOMPI_EVENT_SECRET ?? process.env.WOMPI_EVENTS_SECRET;
+  const secret = secretOverride || process.env.WOMPI_EVENT_SECRET || process.env.WOMPI_EVENTS_SECRET;
   if (!secret) {
     console.error("[Wompi] WOMPI_EVENT_SECRET no está configurado. Rechazando webhook por seguridad.");
     return false;
@@ -169,6 +170,9 @@ export async function verifyWebhookSignature(
         val = val?.[k];
       }
       concatenated += val !== undefined && val !== null ? val : "";
+    }
+    if (eventObj?.timestamp !== undefined && eventObj?.timestamp !== null) {
+      concatenated += eventObj.timestamp;
     }
     concatenated += secret;
 

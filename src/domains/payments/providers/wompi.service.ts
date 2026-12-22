@@ -174,6 +174,9 @@ export async function verifyWebhookSignature(eventObj: any): Promise<boolean> {
       for (const k of keys) val = val?.[k];
       concatenated += val !== undefined && val !== null ? val : "";
     }
+    if (eventObj?.timestamp !== undefined && eventObj?.timestamp !== null) {
+      concatenated += eventObj.timestamp;
+    }
     concatenated += secret;
 
     const { createHash } = await import("crypto");

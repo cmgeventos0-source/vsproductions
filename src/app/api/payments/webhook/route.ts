@@ -14,12 +14,19 @@ import { verifyWebhookSignature } from '@/lib/wompi';
 export async function POST(request: NextRequest) {
   const supabase = createAdminClient();
   try {
-    const supabase = createAdminClient();
     const body = await request.text();
+    console.log("--- LOG WEBHOOK RECIBIDO ---");
+    console.log("Cuerpo del webhook:", body);
+
     const event = JSON.parse(body || '{}');
 
-    // 1️⃣ Verificar autenticidad del webhook de Wompi
-    const isValid = await verifyWebhookSignature(event, body);
+    // 1️⃣ Verificar autenticidad del webhook de Wompi (config en admin con fallback a ENV)
+    const { getAppConfig } = await import('@/app/actions');
+    const wompiCfg = await getAppConfig('wompi_config');
+    const envEventSecret = process.env.WOMPI_EVENT_SECRET ?? process.env.WOMPI_EVENTS_SECRET;
+    const isValidEnvSecret = (s?: string) => !!s && !s.includes('your_') && !s.includes('___');
+    const eventSecret = wompiCfg?.eventSecret || (isValidEnvSecret(envEventSecret) ? envEventSecret : '');
+    const isValid = await verifyWebhookSignature(event, body, eventSecret);
     if (!isValid) {
       console.error('❌ Webhook signature inválida');
       return NextResponse.json(
@@ -85,9 +92,7 @@ export async function POST(request: NextRequest) {
       .from('orders')
       .update({
         status: 'paid',
-        payment_status: 'paid',
-        transaction_id: transactionId,
-        updated_at: new Date().toISOString(),
+        wompi_transaction_id: transactionId,
       })
       .eq('id', orderData.id);
 
@@ -132,7 +137,6 @@ export async function POST(request: NextRequest) {
         .from('shopping_carts')
         .update({
           abandoned_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
         })
         .eq('id', orderData.shopping_cart.id);
     }
@@ -145,7 +149,6 @@ export async function POST(request: NextRequest) {
       resource_id: orderData.id,
       details: { transaction_id: transactionId, amount },
       ip_address: request.headers.get('x-forwarded-for') || 'unknown',
-      timestamp: new Date().toISOString(),
     });
 
     // 9️⃣ Extraer datos para notificación
@@ -185,7 +188,6 @@ export async function POST(request: NextRequest) {
       email_error: results.email?.error,
       whatsapp_sent: results.whatsapp?.success,
       whatsapp_error: results.whatsapp?.error,
-      created_at: new Date().toISOString(),
     });
 
     return NextResponse.json({
@@ -208,7 +210,6 @@ export async function POST(request: NextRequest) {
 async function handlePaymentFailed(reference: string, status: string) {
   const supabase = createAdminClient();
   try {
-    const supabase = createAdminClient();
     const { data: order } = await supabase
       .from('orders')
       .select('id, user_id, customer_name, email, customer_phone')

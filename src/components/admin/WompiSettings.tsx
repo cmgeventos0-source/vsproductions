@@ -3,7 +3,13 @@ import { useState, useEffect } from 'react';
 import { saveAppConfig, getAppConfig } from '@/app/actions';
 
 export function WompiSettings() {
-  const [config, setConfig] = useState({ publicKey: '', privateKey: '', environment: 'sandbox' });
+  const [config, setConfig] = useState({
+    publicKey: '',
+    privateKey: '',
+    integritySecret: '',
+    eventSecret: '',
+    environment: 'sandbox',
+  });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -59,6 +65,24 @@ export function WompiSettings() {
             value={config.privateKey}
             className="block w-full mt-1 p-2 border rounded"
             onChange={e => setConfig({...config, privateKey: e.target.value})}
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Integrity Secret (Firma Web Checkout)</label>
+          <input 
+            type="password"
+            value={config.integritySecret || ''}
+            className="block w-full mt-1 p-2 border rounded"
+            onChange={e => setConfig({...config, integritySecret: e.target.value})}
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Event Secret (Webhooks)</label>
+          <input 
+            type="password"
+            value={config.eventSecret || ''}
+            className="block w-full mt-1 p-2 border rounded"
+            onChange={e => setConfig({...config, eventSecret: e.target.value})}
           />
         </div>
         <button 
