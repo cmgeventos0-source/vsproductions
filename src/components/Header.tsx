@@ -100,16 +100,7 @@ export default async function Header() {
                 </button>
               </form>
             </div>
-          ) : (
-            <div className="flex items-center gap-2.5">
-              <Link
-                href="/login"
-                className="hidden rounded-xl px-4 py-2.5 text-xs font-bold text-slate-300 transition-all hover:bg-white/[0.08] hover:text-white sm:inline-flex"
-              >
-                Ingresar
-              </Link>
-            </div>
-          )}
+          ) : null}
         </div>
       </div>
     </header>
