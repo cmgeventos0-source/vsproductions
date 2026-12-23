@@ -76,13 +76,15 @@ function PaymentResultContent() {
               <p className="text-sm text-gray-400">Total pagado</p>
               <p className="text-2xl font-bold text-green-400">{formatCOP(order.total)}</p>
             </div>
-            <Link 
+            <a
               href={`/api/ticket/download?orderId=${order.id}`}
+              target="_blank"
+              rel="noopener noreferrer"
               className="block w-full py-3 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl flex items-center justify-center gap-2"
             >
               <Download className="w-5 h-5" />
               Descargar Boleta
-            </Link>
+            </a>
           </>
         ) : (
           <>
