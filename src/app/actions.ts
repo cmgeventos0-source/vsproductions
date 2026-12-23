@@ -1363,6 +1363,101 @@ export async function updateUserRoleAction(userId: string, role: string) {
   return { success: true };
 }
 
+export async function createUserAction(data: {
+  email: string;
+  password: string;
+  name: string;
+  role?: string;
+  tenant_id?: string | null;
+}) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const { data: authData, error: authError } = await admin.auth.admin.createUser({
+    email: data.email,
+    password: data.password,
+    email_confirm: true,
+    user_metadata: { full_name: data.name },
+  });
+
+  if (authError) return { success: false, error: authError.message };
+
+  const userId = authData.user?.id;
+  if (!userId) return { success: false, error: "No se pudo crear el usuario" };
+
+  const { error: profileError } = await admin.from("profiles").insert({
+    id: userId,
+    full_name: data.name,
+    role: data.role ?? "customer",
+    tenant_id: data.tenant_id ?? null,
+  });
+
+  if (profileError) {
+    // Rollback: eliminar el usuario de auth si falla el perfil
+    await admin.auth.admin.deleteUser(userId);
+    return { success: false, error: profileError.message };
+  }
+
+  return { success: true };
+}
+
+export async function deleteUserAction(userId: string) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  // Eliminar perfil primero
+  await admin.from("profiles").delete().eq("id", userId);
+
+  // Eliminar usuario de auth
+  const { error } = await admin.auth.admin.deleteUser(userId);
+  if (error) return { success: false, error: error.message };
+
+  return { success: true };
+}
+
+export async function updateUserProfileAction(userId: string, data: {
+  name?: string;
+  email?: string;
+  role?: string;
+  tenant_id?: string | null;
+}) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const updates: any = {};
+  if (data.name !== undefined) updates.full_name = data.name;
+  if (data.role !== undefined) updates.role = data.role;
+  if (data.tenant_id !== undefined) updates.tenant_id = data.tenant_id;
+
+  if (Object.keys(updates).length > 0) {
+    const { error } = await admin.from("profiles").update(updates).eq("id", userId);
+    if (error) return { success: false, error: error.message };
+  }
+
+  // Actualizar email en auth si se proporciona
+  if (data.email !== undefined) {
+    const { error: emailError } = await admin.auth.admin.updateUserById(userId, {
+      email: data.email,
+    });
+    if (emailError) return { success: false, error: emailError.message };
+  }
+
+  return { success: true };
+}
+
+export async function resetUserPasswordAction(userId: string, newPassword: string) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const { error } = await admin.auth.admin.updateUserById(userId, {
+    password: newPassword,
+  });
+  if (error) return { success: false, error: error.message };
+
+  return { success: true };
+}
+
+
 export async function createCategoryAction(name: string, slug: string, icon: string) {
   await requireAdmin();
   const admin = createAdminClient();
