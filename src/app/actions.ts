@@ -1565,35 +1565,44 @@ export async function resendTicketsEmailAction(orderId: string) {
     .select(`
       code,
       status,
+      holder_name,
       zone:zones(name),
       seat:seats(row_name, number),
       function:event_functions(
         name,
         starts_at,
-        event:events(name)
+        event:events(name, image_url)
       )
     `)
     .eq("order_id", orderId);
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? "https://vsproductions.vercel.app";
 
+  const { renderTicketCardHtml } = await import("@/lib/ticketHtml");
+
   let ticketsHtml = "";
   if (tickets && tickets.length > 0) {
-    ticketsHtml = tickets
-      .map((t: any) => {
-        const eventName = t.function?.event?.name || "Evento";
-        const functionName = t.function?.name || "";
-        const zoneName = t.zone?.name || "General";
-        const seatStr = t.seat ? `Fila ${t.seat.row_name} · Silla ${t.seat.number}` : "";
-        return `
-          <div style="background:#181825; border:1px solid #333; border-radius:8px; padding:12px; margin-bottom:10px; color:#ffffff;">
-            <p style="margin:0; font-weight:bold; font-size:14px; color:#a855f7;">${eventName} - ${functionName}</p>
-            <p style="margin:4px 0 0 0; font-size:12px; color:#cccccc;">Zona: ${zoneName} ${seatStr ? `| ${seatStr}` : ""}</p>
-            <p style="margin:6px 0 0 0; font-family:monospace; font-weight:bold; font-size:14px; color:#22c55e;">Código: ${t.code}</p>
-          </div>
-        `;
-      })
-      .join("");
+    const cards = await Promise.all(
+      tickets.map((t: any) =>
+        renderTicketCardHtml(
+          {
+            code: t.code,
+            status: t.status,
+            holder_name: t.holder_name,
+            eventName: t.function?.event?.name || "Evento",
+            functionName: t.function?.name,
+            startsAt: t.function?.starts_at,
+            imageUrl: t.function?.event?.image_url,
+            zoneName: t.zone?.name || "General",
+            seatLabel: t.seat ? `Fila ${t.seat.row_name} · Silla ${t.seat.number}` : "Ingreso Libre",
+            orderId: order.id,
+            customerName: order.customer_name,
+          },
+          true
+        )
+      )
+    );
+    ticketsHtml = cards.join("");
   }
 
   const html = `
