@@ -1405,8 +1405,14 @@ export async function deleteUserAction(userId: string) {
   await requireAdmin();
   const admin = createAdminClient();
 
+  // Desvincular ordenes del usuario antes de eliminar
+  await admin.from("orders").update({ user_id: null }).eq("user_id", userId);
+
   // Eliminar perfil primero
-  await admin.from("profiles").delete().eq("id", userId);
+  const { error: profileError } = await admin.from("profiles").delete().eq("id", userId);
+  if (profileError) {
+    return { success: false, error: "Error al eliminar perfil: " + profileError.message };
+  }
 
   // Eliminar usuario de auth
   const { error } = await admin.auth.admin.deleteUser(userId);
@@ -1424,14 +1430,32 @@ export async function updateUserProfileAction(userId: string, data: {
   await requireAdmin();
   const admin = createAdminClient();
 
+  // Verificar si existe el perfil, si no, crearlo
+  const { data: existingProfile } = await admin
+    .from("profiles")
+    .select("id")
+    .eq("id", userId)
+    .maybeSingle();
+
   const updates: any = {};
   if (data.name !== undefined) updates.full_name = data.name;
   if (data.role !== undefined) updates.role = data.role;
   if (data.tenant_id !== undefined) updates.tenant_id = data.tenant_id;
 
-  if (Object.keys(updates).length > 0) {
-    const { error } = await admin.from("profiles").update(updates).eq("id", userId);
-    if (error) return { success: false, error: error.message };
+  if (existingProfile) {
+    if (Object.keys(updates).length > 0) {
+      const { error } = await admin.from("profiles").update(updates).eq("id", userId);
+      if (error) return { success: false, error: error.message };
+    }
+  } else {
+    // Crear perfil si no existe
+    const { error: insertError } = await admin.from("profiles").insert({
+      id: userId,
+      full_name: data.name ?? "",
+      role: data.role ?? "customer",
+      tenant_id: data.tenant_id ?? null,
+    });
+    if (insertError) return { success: false, error: insertError.message };
   }
 
   // Actualizar email en auth si se proporciona
