@@ -78,11 +78,44 @@ export async function GET(req: NextRequest) {
               background-color: #0b0d17 !important;
               -webkit-print-color-adjust: exact !important;
               print-color-adjust: exact !important;
+              padding: 0 !important;
             }
+            .no-print {
+              display: none !important;
+            }
+          }
+          .print-bar {
+            max-width: 380px;
+            margin: 0 auto 20px auto;
+            text-align: center;
+          }
+          .print-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            padding: 12px 20px;
+            background: linear-gradient(135deg, #9333ea, #ec4899);
+            color: #ffffff;
+            border: none;
+            border-radius: 12px;
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 4px 14px rgba(147, 51, 234, 0.4);
+          }
+          .print-btn:hover {
+            opacity: 0.92;
           }
         </style>
       </head>
       <body>
+        <div class="print-bar no-print">
+          <button class="print-btn" onclick="window.print()">
+            📄 Descargar / Imprimir PDF
+          </button>
+        </div>
         ${cardsHtml.join('\n')}
         <script>
           window.onload = function() {
