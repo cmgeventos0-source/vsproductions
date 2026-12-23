@@ -4,8 +4,9 @@ import { useEffect, useState, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { formatCOP } from '@/lib/format'
-import { CheckCircle2, Clock, AlertCircle, Loader2 } from 'lucide-react'
+import { CheckCircle2, Clock, AlertCircle, Loader2, Download, ExternalLink, Upload, ArrowLeft } from 'lucide-react'
 import { ReceiptUpload } from '../components/ReceiptUpload'
+import Link from 'next/link'
 
 export const dynamic = 'force-dynamic'
 
@@ -71,151 +72,156 @@ function PaymentStatusContent() {
     }
   }
 
-  const getStatusColor = (status: string) => {
+  const getStatusBadge = (status: string) => {
     switch (status) {
       case 'paid':
-        return 'bg-green-500/10 border-green-500/30 text-green-400'
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+            <CheckCircle2 className="w-3.5 h-3.5" /> Pagado
+          </span>
+        )
       case 'failed':
-        return 'bg-red-500/10 border-red-500/30 text-red-400'
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-red-500/10 border border-red-500/20 text-red-400">
+            <AlertCircle className="w-3.5 h-3.5" /> Falló
+          </span>
+        )
       case 'pending':
-        return 'bg-yellow-500/10 border-yellow-500/30 text-yellow-400'
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500/10 border border-amber-500/20 text-amber-400">
+            <Clock className="w-3.5 h-3.5 animate-pulse" /> Pendiente
+          </span>
+        )
       default:
-        return 'bg-gray-500/10 border-gray-500/30 text-gray-400'
-    }
-  }
-
-  const getStatusLabel = (status: string) => {
-    switch (status) {
-      case 'paid':
-        return 'Pagado'
-      case 'failed':
-        return 'Falló'
-      case 'pending':
-        return 'Pendiente'
-      default:
-        return 'Desconocido'
-    }
-  }
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'paid':
-        return <CheckCircle2 className="w-5 h-5" />
-      case 'failed':
-        return <AlertCircle className="w-5 h-5" />
-      case 'pending':
-        return <Clock className="w-5 h-5" />
-      default:
-        return <Loader2 className="w-5 h-5 animate-spin" />
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-gray-500/10 border border-gray-500/20 text-gray-400">
+            {status}
+          </span>
+        )
     }
   }
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <Loader2 className="w-8 h-8 animate-spin text-purple-400 mx-auto mb-3" />
-          <p className="text-gray-400">Cargando tus órdenes...</p>
-        </div>
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#0b0d17] text-white">
+        <Loader2 className="w-8 h-8 animate-spin text-purple-400 mb-3" />
+        <p className="text-gray-400 text-sm">Cargando tus órdenes...</p>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-gray-900 via-gray-800 to-black p-4 sm:p-6">
-      <div className="max-w-4xl mx-auto">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-white mb-2">Estado de Pagos</h1>
-          <p className="text-gray-400">Consulta el estado de tus órdenes y comprobantes</p>
+    <div className="min-h-screen bg-[#0b0d17] p-4 sm:p-6 py-10">
+      <div className="max-w-4xl mx-auto space-y-6">
+        
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/5 pb-6">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-black text-white">Estado de Pagos</h1>
+            <p className="text-sm text-gray-400 mt-1">Consulta y gestiona tus compras recientes</p>
+          </div>
+          <Link href="/" className="inline-flex items-center gap-2 text-xs font-bold text-purple-400 hover:text-purple-300">
+            <ArrowLeft className="w-4 h-4" /> Volver al Inicio
+          </Link>
         </div>
 
         {orders.length === 0 ? (
-          <div className="text-center py-12">
-            <AlertCircle className="w-12 h-12 text-gray-500 mx-auto mb-3" />
-            <p className="text-gray-400">No tienes órdenes registradas</p>
+          <div className="glass-card p-12 text-center space-y-4">
+            <div className="w-16 h-16 bg-white/5 border border-white/10 rounded-full flex items-center justify-center mx-auto text-gray-400">
+              <AlertCircle className="w-8 h-8" />
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-white">No tienes órdenes registradas</h3>
+              <p className="text-xs text-gray-400 mt-1 max-w-sm mx-auto">
+                Si realizaste una compra como invitado, las boletas fueron enviadas directamente a tu correo electrónico.
+              </p>
+            </div>
+            <Link href="/eventos" className="inline-block btn-primary px-6 py-2.5 text-xs font-bold">
+              Explorar Eventos
+            </Link>
           </div>
         ) : (
           <div className="space-y-4">
             {orders.map((order) => (
               <div
                 key={order.id}
-                className="bg-gray-800/50 border border-gray-700 rounded-lg p-5 hover:bg-gray-800/70 transition-all"
+                className="glass-card p-5 hover:border-purple-500/30 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-3 mb-2">
-                      <div className={`p-2 rounded-lg ${getStatusColor(order.status)}`}>
-                        {getStatusIcon(order.status)}
-                      </div>
-                      <div>
-                        <p className="font-bold text-white">
-                          Orden {order.id.substring(0, 8).toUpperCase()}
-                        </p>
-                        <p className="text-xs text-gray-400">
-                          {new Date(order.created_at).toLocaleString('es-CO')}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3 mt-3 text-sm">
-                      <div>
-                        <p className="text-gray-400 text-xs mb-1">Monto</p>
-                        <p className="text-green-400 font-bold">{formatCOP(order.total)}</p>
-                      </div>
-                      <div>
-                        <p className="text-gray-400 text-xs mb-1">Estado</p>
-                        <p className={`font-bold ${
-                          order.status === 'paid' ? 'text-green-400' :
-                          order.status === 'failed' ? 'text-red-400' :
-                          'text-yellow-400'
-                        }`}>
-                          {getStatusLabel(order.status)}
-                        </p>
-                      </div>
-                      {order.payment_method && (
-                        <div>
-                          <p className="text-gray-400 text-xs mb-1">Método</p>
-                          <p className="text-gray-300 font-medium">{order.payment_method}</p>
-                        </div>
-                      )}
-                      {order.receipt_url && (
-                        <div>
-                          <p className="text-gray-400 text-xs mb-1">Comprobante</p>
-                          <a
-                            href={order.receipt_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-purple-400 hover:text-purple-300 font-medium text-xs"
-                          >
-                            Ver archivo
-                          </a>
-                        </div>
-                      )}
-                    </div>
+                <div className="space-y-2 flex-1">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <span className="font-mono text-sm font-black text-white">
+                      #{order.id.substring(0, 8).toUpperCase()}
+                    </span>
+                    {getStatusBadge(order.status)}
+                    <span className="text-xs text-gray-500">
+                      {new Date(order.created_at).toLocaleString('es-CO', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit'
+                      })}
+                    </span>
                   </div>
 
-                  <div className="flex gap-2">
-                    {order.status === 'pending' && (
-                      <button
-                        onClick={() => {
-                          setSelectedOrder(order)
-                          setShowUploadModal(true)
-                        }}
-                        className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold rounded-lg transition-colors"
-                      >
-                        Subir Comprobante
-                      </button>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs pt-1">
+                    <div>
+                      <span className="text-gray-400 block">Total</span>
+                      <span className="text-emerald-400 font-bold text-sm">{formatCOP(order.total)}</span>
+                    </div>
+                    {order.payment_method && (
+                      <div>
+                        <span className="text-gray-400 block">Método de Pago</span>
+                        <span className="text-gray-200 capitalize font-medium">{order.payment_method}</span>
+                      </div>
                     )}
+                    {order.receipt_url && (
+                      <div>
+                        <span className="text-gray-400 block">Comprobante</span>
+                        <a
+                          href={order.receipt_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-purple-400 hover:underline font-bold inline-flex items-center gap-1"
+                        >
+                          Ver Archivo <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-3 sm:pt-0 border-t sm:border-t-0 border-white/5">
+                  {order.status === 'paid' && (
+                    <a
+                      href={`/api/ticket/download?orderId=${order.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-4 py-2 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-md transition-all"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Boletas
+                    </a>
+                  )}
+                  {order.status === 'pending' && (
                     <button
                       onClick={() => {
                         setSelectedOrder(order)
                         setShowUploadModal(true)
                       }}
-                      className="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white text-sm font-bold rounded-lg transition-colors"
+                      className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 transition-colors"
                     >
-                      Detalles
+                      <Upload className="w-3.5 h-3.5" /> Comprobante
                     </button>
-                  </div>
+                  )}
+                  <button
+                    onClick={() => {
+                      setSelectedOrder(order)
+                      setShowUploadModal(true)
+                    }}
+                    className="px-3.5 py-2 bg-white/5 hover:bg-white/10 text-gray-300 text-xs font-bold rounded-xl border border-white/10 transition-colors"
+                  >
+                    Detalles
+                  </button>
                 </div>
               </div>
             ))}
@@ -223,17 +229,17 @@ function PaymentStatusContent() {
         )}
       </div>
 
-      {/* Modal de subida */}
+      {/* Modal de subida / detalles */}
       {showUploadModal && selectedOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-gray-800 border border-gray-700 rounded-lg p-6 w-full max-w-md max-h-96 overflow-y-auto">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold text-white">
-                {selectedOrder.status === 'pending' ? 'Subir Comprobante' : 'Detalles de Orden'}
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
+          <div className="glass-card p-6 w-full max-w-md space-y-4 max-h-[85vh] overflow-y-auto relative">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h2 className="text-lg font-bold text-white">
+                {selectedOrder.status === 'pending' ? 'Subir Comprobante' : 'Detalles de la Orden'}
               </h2>
               <button
                 onClick={() => setShowUploadModal(false)}
-                className="text-gray-400 hover:text-white"
+                className="text-gray-400 hover:text-white text-lg font-bold p-1"
               >
                 ✕
               </button>
@@ -251,39 +257,36 @@ function PaymentStatusContent() {
                 onError={(error) => console.error(error)}
               />
             ) : (
-              <div className="space-y-3">
-                <div>
-                  <p className="text-gray-400 text-xs mb-1">Orden</p>
-                  <p className="text-white font-bold">{selectedOrder.id}</p>
+              <div className="space-y-3 text-xs">
+                <div className="bg-[#131624] p-3 rounded-xl border border-[#262b40] space-y-2">
+                  <div className="flex justify-between">
+                    <span className="text-gray-400">Orden ID:</span>
+                    <span className="font-mono text-white font-bold">{selectedOrder.id}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-400">Cliente:</span>
+                    <span className="text-white font-medium">{selectedOrder.customer_name || 'N/A'}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-400">Monto:</span>
+                    <span className="text-emerald-400 font-bold">{formatCOP(selectedOrder.total)}</span>
+                  </div>
+                  <div className="flex justify-between items-center pt-1 border-t border-white/5">
+                    <span className="text-gray-400">Estado:</span>
+                    {getStatusBadge(selectedOrder.status)}
+                  </div>
                 </div>
-                <div>
-                  <p className="text-gray-400 text-xs mb-1">Cliente</p>
-                  <p className="text-white">{selectedOrder.customer_name}</p>
-                </div>
-                <div>
-                  <p className="text-gray-400 text-xs mb-1">Monto</p>
-                  <p className="text-green-400 font-bold">{formatCOP(selectedOrder.total)}</p>
-                </div>
-                <div>
-                  <p className="text-gray-400 text-xs mb-1">Estado</p>
-                  <p className={`font-bold ${
-                    selectedOrder.status === 'paid' ? 'text-green-400' :
-                    selectedOrder.status === 'failed' ? 'text-red-400' :
-                    'text-yellow-400'
-                  }`}>
-                    {getStatusLabel(selectedOrder.status)}
-                  </p>
-                </div>
+
                 {selectedOrder.receipt_url && (
-                  <div>
-                    <p className="text-gray-400 text-xs mb-1">Comprobante</p>
+                  <div className="pt-2">
+                    <span className="text-gray-400 block mb-1">Comprobante de Pago</span>
                     <a
                       href={selectedOrder.receipt_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-purple-400 hover:text-purple-300 font-bold text-sm"
+                      className="block text-center w-full py-2 bg-white/5 hover:bg-white/10 border border-white/10 text-purple-300 font-bold rounded-xl transition-colors"
                     >
-                      Descargar comprobante
+                      Ver / Descargar Comprobante
                     </a>
                   </div>
                 )}
@@ -292,7 +295,7 @@ function PaymentStatusContent() {
 
             <button
               onClick={() => setShowUploadModal(false)}
-              className="w-full mt-4 px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white font-bold rounded-lg transition-colors"
+              className="w-full py-2.5 bg-white/10 hover:bg-white/15 text-white font-bold rounded-xl text-xs transition-colors"
             >
               Cerrar
             </button>
@@ -306,7 +309,7 @@ function PaymentStatusContent() {
 export default function PaymentStatusPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center bg-gray-900 text-white">
+      <div className="min-h-screen flex items-center justify-center bg-[#0b0d17] text-white">
         <Loader2 className="w-8 h-8 animate-spin text-purple-400" />
       </div>
     }>

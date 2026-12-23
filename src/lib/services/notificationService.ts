@@ -329,7 +329,8 @@ export class NotificationService {
                   orderId: context.orderId,
                   customerName: context.customerName,
                 },
-                true
+                true,
+                appUrl
               )
             )
           );

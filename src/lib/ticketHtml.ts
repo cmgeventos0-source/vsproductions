@@ -26,8 +26,19 @@ export async function generateQrDataUrl(code: string): Promise<string> {
   });
 }
 
-export async function renderTicketCardHtml(ticket: TicketRenderData, forEmail = false): Promise<string> {
-  const qrDataUrl = await generateQrDataUrl(ticket.code);
+export async function getQrImageUrl(code: string, baseUrl?: string): Promise<string> {
+  const origin = baseUrl || process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || 'https://vsproductions.vercel.app';
+  return `${origin}/api/ticket/qr?code=${encodeURIComponent(code)}`;
+}
+
+export async function renderTicketCardHtml(ticket: TicketRenderData, forEmail = false, baseUrl?: string): Promise<string> {
+  let qrDataUrl: string;
+  if (forEmail) {
+    qrDataUrl = await getQrImageUrl(ticket.code, baseUrl);
+  } else {
+    qrDataUrl = await generateQrDataUrl(ticket.code);
+  }
+
   const holder = ticket.holder_name || ticket.customerName || "Asistente";
   const zone = ticket.zoneName || "General";
   const seat = ticket.seatLabel || "Ingreso Libre";
