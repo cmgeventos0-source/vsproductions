@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { formatCOP } from '@/lib/format'
@@ -12,10 +12,9 @@ type Order = {
   total: number
   status: 'pending' | 'paid' | 'failed'
   email: string
-  // Agrega otros campos necesarios si existen en tu tabla
 }
 
-export default function PaymentResultPage() {
+function PaymentResultContent() {
   const searchParams = useSearchParams()
   const ref = searchParams.get('ref')
   const [order, setOrder] = useState<Order | null>(null)
@@ -101,5 +100,17 @@ export default function PaymentResultPage() {
         <Link href="/" className="block mt-6 text-gray-400 hover:text-white">Volver al inicio</Link>
       </div>
     </div>
+  )
+}
+
+export default function PaymentResultPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen flex items-center justify-center bg-gray-900 text-white">
+        <Loader2 className="w-8 h-8 animate-spin text-purple-400" />
+      </div>
+    }>
+      <PaymentResultContent />
+    </Suspense>
   )
 }
