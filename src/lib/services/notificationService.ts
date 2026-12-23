@@ -273,23 +273,96 @@ export class NotificationService {
    * ============================================================
    */
   private async sendEmail(to: string, type: string, context: Record<string, any>) {
+    const appUrl =
+      process.env.NEXT_PUBLIC_APP_URL ||
+      process.env.NEXT_PUBLIC_SITE_URL ||
+      "https://vsproductions.vercel.app";
+
+    let ticketsHtml = "";
+    let realEventName = context.eventName;
+    let realEventDate = context.eventDate;
+    let realZone = context.zone;
+    let realQuantity = context.quantity;
+
+    if ((type === "payment_confirmed" || type === "ticket_ready") && context.orderId) {
+      try {
+        const { createAdminClient } = await import("@/lib/supabase/admin");
+        const { renderTicketCardHtml } = await import("@/lib/ticketHtml");
+        const supabase = createAdminClient();
+
+        const { data: tickets } = await supabase
+          .from("tickets")
+          .select(`
+            code,
+            status,
+            holder_name,
+            zone:zones(name),
+            seat:seats(row_name, number),
+            function:event_functions(
+              name,
+              starts_at,
+              event:events(name, image_url)
+            )
+          `)
+          .eq("order_id", context.orderId);
+
+        if (tickets && tickets.length > 0) {
+          const first: any = tickets[0];
+          realEventName = first.function?.event?.name || realEventName;
+          realEventDate = first.function?.starts_at || realEventDate;
+          realZone = first.zone?.name || realZone;
+          realQuantity = tickets.length;
+
+          const cards = await Promise.all(
+            tickets.map((t: any) =>
+              renderTicketCardHtml(
+                {
+                  code: t.code,
+                  status: t.status,
+                  holder_name: t.holder_name,
+                  eventName: t.function?.event?.name || realEventName || "Evento",
+                  functionName: t.function?.name,
+                  startsAt: t.function?.starts_at,
+                  imageUrl: t.function?.event?.image_url,
+                  zoneName: t.zone?.name || "General",
+                  seatLabel: t.seat ? `Fila ${t.seat.row_name} · Silla ${t.seat.number}` : "Ingreso Libre",
+                  orderId: context.orderId,
+                  customerName: context.customerName,
+                },
+                true
+              )
+            )
+          );
+          ticketsHtml = cards.join("");
+        }
+      } catch (err) {
+        console.error("Error cargando boletas para email:", err);
+      }
+    }
+
     const templates: Record<string, { subject: string; html: string }> = {
       payment_confirmed: {
-        subject: `✅ Pago confirmado - Pedido #${context.orderId}`,
+        subject: `✅ Pago confirmado - ${realEventName || "Tus boletas"}`,
         html: `
-<h1>¡Pago confirmado!</h1>
-<p>Hola ${context.customerName},</p>
-<p>Tu pago de <strong>$${context.amount.toLocaleString('es-CO')}</strong> ha sido confirmado exitosamente.</p>
-<p><strong>Detalles del pedido:</strong></p>
-<ul>
-  <li>Número de pedido: ${context.orderId}</li>
-  <li>Evento: ${context.eventName}</li>
-  <li>Fecha del evento: ${new Date(context.eventDate).toLocaleDateString('es-CO')}</li>
-  <li>Zona: ${context.zone}</li>
-  <li>Cantidad: ${context.quantity} boleta(s)</li>
-</ul>
-<p>Tu(s) boleta(s) se enviarán a este correo en los próximos minutos.</p>
-<p><a href="${process.env.NEXT_PUBLIC_SITE_URL}/ordenes/${context.orderId}" style="background:#2563eb;color:#fff;padding:10px20px;border-radius:5px;text-decoration:none;">Ver pedido</a></p>
+<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #0b0d17; color: #ffffff; padding: 24px; border-radius: 16px;">
+  <h1 style="color: #a855f7; margin-top: 0;">¡Pago confirmado!</h1>
+  <p style="color: #e2e8f0;">Hola ${context.customerName || "Comprador"},</p>
+  <p style="color: #cbd5e1;">Tu pago de <strong>$${Number(context.amount || 0).toLocaleString('es-CO')}</strong> ha sido confirmado exitosamente.</p>
+  <div style="background: #131624; border: 1px solid #262b40; border-radius: 12px; padding: 14px 18px; margin: 16px 0;">
+    <p style="margin: 0 0 8px 0; font-weight: bold; color: #ffffff;">Detalles del pedido:</p>
+    <ul style="margin: 0; padding-left: 18px; color: #cbd5e1; font-size: 13px;">
+      <li>Número de pedido: ${context.orderId}</li>
+      <li>Evento: ${realEventName || "Evento"}</li>
+      <li>Fecha del evento: ${realEventDate ? new Date(realEventDate).toLocaleDateString('es-CO') : "Por confirmar"}</li>
+      <li>Zona: ${realZone || "General"}</li>
+      <li>Cantidad: ${realQuantity || 1} boleta(s)</li>
+    </ul>
+  </div>
+  ${ticketsHtml ? `<div style="margin: 20px 0;">${ticketsHtml}</div>` : `<p style="color: #cbd5e1;">Tus boletas están listas.</p>`}
+  <div style="text-align: center; margin-top: 20px;">
+    <a href="${appUrl}/api/ticket/download?orderId=${context.orderId}" style="display: inline-block; background: #9333ea; color: #ffffff; padding: 12px 24px; border-radius: 10px; text-decoration: none; font-weight: bold;">🎟️ Descargar Boleta</a>
+  </div>
+</div>
         `,
       },
       payment_failed: {
