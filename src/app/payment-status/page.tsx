@@ -15,6 +15,7 @@ type Order = {
   payment_method: string
   created_at: string
   receipt_url?: string
+  payment_ref?: string
 }
 
 export default function PaymentStatusPage() {
