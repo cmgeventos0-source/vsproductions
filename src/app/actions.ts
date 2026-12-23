@@ -1345,7 +1345,7 @@ export async function getUsersAction() {
     id: u.id,
     email: u.email,
     created_at: u.created_at,
-    name: profileMap.get(u.id)?.full_name ?? u.user_metadata?.full_name ?? "",
+    name: profileMap.get(u.id)?.name ?? u.user_metadata?.name ?? "",
     role: profileMap.get(u.id)?.role ?? "customer",
   }));
 
@@ -1377,7 +1377,7 @@ export async function createUserAction(data: {
     email: data.email,
     password: data.password,
     email_confirm: true,
-    user_metadata: { full_name: data.name },
+    user_metadata: { name: data.name },
   });
 
   if (authError) return { success: false, error: authError.message };
@@ -1387,7 +1387,7 @@ export async function createUserAction(data: {
 
   const { error: profileError } = await admin.from("profiles").insert({
     id: userId,
-    full_name: data.name,
+    name: data.name,
     role: data.role ?? "customer",
     tenant_id: data.tenant_id ?? null,
   });
@@ -1430,6 +1430,20 @@ export async function updateUserProfileAction(userId: string, data: {
   await requireAdmin();
   const admin = createAdminClient();
 
+  // Verificar si el email ya está en uso por otro usuario
+  if (data.email !== undefined && data.email.trim() !== "") {
+    const { data: allUsers, error: listError } = await admin.auth.admin.listUsers();
+    if (listError) {
+      // Si falla la lista, continuamos y dejamos que el updateUserById lance el error específico
+    } else if (allUsers?.users?.length > 0) {
+      const userWithEmail = allUsers.users.find((u) => u.email === data.email);
+      if (userWithEmail && userWithEmail.id !== userId) {
+        return { success: false, error: "El email ya está en uso por otro usuario" };
+      }
+    }
+  }
+  // --------------------------------------------------------------
+
   // Verificar si existe el perfil, si no, crearlo
   const { data: existingProfile } = await admin
     .from("profiles")
@@ -1438,7 +1452,7 @@ export async function updateUserProfileAction(userId: string, data: {
     .maybeSingle();
 
   const updates: any = {};
-  if (data.name !== undefined) updates.full_name = data.name;
+  if (data.name !== undefined) updates.name = data.name;
   if (data.role !== undefined) updates.role = data.role;
   if (data.tenant_id !== undefined) updates.tenant_id = data.tenant_id;
 
@@ -1451,7 +1465,7 @@ export async function updateUserProfileAction(userId: string, data: {
     // Crear perfil si no existe
     const { error: insertError } = await admin.from("profiles").insert({
       id: userId,
-      full_name: data.name ?? "",
+      name: data.name ?? "",
       role: data.role ?? "customer",
       tenant_id: data.tenant_id ?? null,
     });
