@@ -1,10 +1,12 @@
 import { createClient } from "@/lib/supabase/server";
+import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 
 export interface AuthenticatedUser {
   id: string;
   email?: string;
   role?: string;
+  tenant_id?: string | null;
 }
 
 /**
@@ -24,14 +26,23 @@ export async function requireAuth(): Promise<AuthenticatedUser> {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role, tenant_id")
     .eq("id", user.id)
     .maybeSingle();
+
+  const cookieStore = await cookies();
+  const impersonatedTenantId = cookieStore.get("impersonated_tenant_id")?.value;
+
+  let effectiveTenantId = profile?.tenant_id;
+  if (profile?.role === 'super_admin' && impersonatedTenantId) {
+    effectiveTenantId = impersonatedTenantId;
+  }
 
   return {
     id: user.id,
     email: user.email,
     role: profile?.role ?? "customer",
+    tenant_id: effectiveTenantId,
   };
 }
 
