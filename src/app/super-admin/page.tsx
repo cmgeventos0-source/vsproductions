@@ -43,6 +43,9 @@ import {
   saveTenantPaymentMethodAction,
   deleteTenantPaymentMethodAction,
   startImpersonationAction,
+  createTenantInvoiceAction,
+  markInvoicePaidAction,
+  deleteInvoiceAction,
 } from '../actions'
 
 export const dynamic = 'force-dynamic'
@@ -101,6 +104,16 @@ type TenantPaymentMethod = {
   account_holder?: string | null
   instructions?: string | null
   is_active: boolean
+}
+
+type TenantInvoice = {
+  id: string
+  amount: number
+  status: string
+  due_date?: string | null
+  paid_at?: string | null
+  description: string
+  created_at: string
 }
 
 const PLANS = [
@@ -193,11 +206,12 @@ export default function SuperAdminPage() {
 
   // Panel de administración de empresa
   const [selectedTenant, setSelectedTenant] = useState<TenantWithMetrics | null>(null)
-  const [activeTab, setActiveTab] = useState<'events' | 'payments' | 'users'>('events')
+  const [activeTab, setActiveTab] = useState<'events' | 'payments' | 'users' | 'invoices'>('events')
   const [detailsLoading, setDetailsLoading] = useState(false)
   const [tenantEvents, setTenantEvents] = useState<TenantEvent[]>([])
   const [tenantUsers, setTenantUsers] = useState<TenantUser[]>([])
   const [tenantPaymentMethods, setTenantPaymentMethods] = useState<TenantPaymentMethod[]>([])
+  const [tenantInvoices, setTenantInvoices] = useState<TenantInvoice[]>([])
 
   // Formulario de medio de pago por empresa
   const [pmName, setPmName] = useState('')
@@ -206,6 +220,12 @@ export default function SuperAdminPage() {
   const [pmHolder, setPmHolder] = useState('')
   const [pmInstructions, setPmInstructions] = useState('')
   const [savingPm, setSavingPm] = useState(false)
+
+  // Formulario de factura manual
+  const [invAmount, setInvAmount] = useState('')
+  const [invDesc, setInvDesc] = useState('')
+  const [invDueDate, setInvDueDate] = useState('')
+  const [savingInv, setSavingInv] = useState(false)
 
   useEffect(() => {
     loadDashboard()
@@ -236,6 +256,7 @@ export default function SuperAdminPage() {
       setTenantEvents(res.events || [])
       setTenantUsers(res.users || [])
       setTenantPaymentMethods(res.paymentMethods || [])
+      setTenantInvoices(res.invoices || [])
     } else {
       showToast('Error cargando detalles: ' + res.error)
     }
@@ -439,6 +460,52 @@ export default function SuperAdminPage() {
       showToast('Error: ' + res.error)
     } else {
       showToast('Medio de pago eliminado')
+      await loadTenantDetails(selectedTenant.id)
+    }
+  }
+
+  async function handleCreateInvoice(e: React.FormEvent) {
+    e.preventDefault()
+    if (!selectedTenant) return
+    setSavingInv(true)
+    const res = await createTenantInvoiceAction({
+      tenantId: selectedTenant.id,
+      amount: Number(invAmount),
+      description: invDesc,
+      dueDate: invDueDate || undefined,
+    })
+    if (!res.success) {
+      showToast('Error: ' + res.error)
+    } else {
+      showToast('Factura creada exitosamente')
+      setInvAmount('')
+      setInvDesc('')
+      setInvDueDate('')
+      await loadTenantDetails(selectedTenant.id)
+    }
+    setSavingInv(false)
+  }
+
+  async function handleMarkInvoicePaid(invoiceId: string) {
+    if (!selectedTenant) return
+    const res = await markInvoicePaidAction(invoiceId)
+    if (!res.success) {
+      showToast('Error: ' + res.error)
+    } else {
+      showToast('Factura marcada como pagada')
+      await loadTenantDetails(selectedTenant.id)
+      await loadDashboard()
+    }
+  }
+
+  async function handleDeleteInvoice(invoiceId: string) {
+    if (!selectedTenant) return
+    if (!confirm('¿Eliminar esta factura?')) return
+    const res = await deleteInvoiceAction(invoiceId)
+    if (!res.success) {
+      showToast('Error: ' + res.error)
+    } else {
+      showToast('Factura eliminada')
       await loadTenantDetails(selectedTenant.id)
     }
   }
@@ -954,6 +1021,16 @@ export default function SuperAdminPage() {
                 >
                   <Users className="w-4 h-4" /> Usuarios ({tenantUsers.length})
                 </button>
+                <button
+                  onClick={() => setActiveTab('invoices')}
+                  className={`py-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                    activeTab === 'invoices'
+                      ? 'border-purple-500 text-purple-300'
+                      : 'border-transparent text-gray-400 hover:text-white'
+                  }`}
+                >
+                  <DollarSign className="w-4 h-4" /> Facturación ({tenantInvoices.length})
+                </button>
               </div>
 
               {/* Contenido del Tab */}
@@ -1103,6 +1180,90 @@ export default function SuperAdminPage() {
                               </button>
                               <button
                                 onClick={() => handleDeletePaymentMethod(pm.id)}
+                                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                ) : activeTab === 'invoices' ? (
+                  <div className="space-y-5">
+                    <form
+                      onSubmit={handleCreateInvoice}
+                      className="p-4 rounded-xl bg-white/[0.03] border border-white/10 space-y-3"
+                    >
+                      <h3 className="text-sm font-bold">Crear Factura Manual</h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <input
+                          className="input text-xs"
+                          type="number"
+                          placeholder="Monto (COP)"
+                          value={invAmount}
+                          onChange={(e) => setInvAmount(e.target.value)}
+                          required
+                        />
+                        <input
+                          className="input text-xs"
+                          type="date"
+                          value={invDueDate}
+                          onChange={(e) => setInvDueDate(e.target.value)}
+                        />
+                      </div>
+                      <input
+                        className="input text-xs w-full"
+                        placeholder="Descripción de la factura"
+                        value={invDesc}
+                        onChange={(e) => setInvDesc(e.target.value)}
+                        required
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingInv}
+                        className="btn-primary text-xs py-2 px-4 flex items-center gap-1.5"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        {savingInv ? 'Creando...' : 'Crear Factura'}
+                      </button>
+                    </form>
+
+                    <div className="space-y-2">
+                      {tenantInvoices.length === 0 ? (
+                        <p className="text-sm text-gray-400 text-center py-6">
+                          No hay facturas registradas.
+                        </p>
+                      ) : (
+                        tenantInvoices.map((inv) => (
+                          <div
+                            key={inv.id}
+                            className="p-4 rounded-xl bg-white/[0.03] border border-white/10 flex flex-wrap items-center justify-between gap-3"
+                          >
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold text-sm">{formatCOP(inv.amount)}</span>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                  inv.status === 'paid' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'
+                                }`}>
+                                  {inv.status}
+                                </span>
+                              </div>
+                              <p className="text-xs text-gray-400 mt-1">{inv.description}</p>
+                              <p className="text-[10px] text-gray-500">Vence: {inv.due_date ? new Date(inv.due_date).toLocaleDateString() : '—'}</p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {inv.status === 'pending' && (
+                                <button
+                                  onClick={() => handleMarkInvoicePaid(inv.id)}
+                                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20"
+                                >
+                                  Pagar
+                                </button>
+                              )}
+                              <button
+                                onClick={() => handleDeleteInvoice(inv.id)}
                                 className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />

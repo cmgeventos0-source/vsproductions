@@ -2068,6 +2068,7 @@ export async function getTenantDetailsAction(tenantId: string) {
     { data: events, error: eventsErr },
     { data: users, error: usersErr },
     { data: paymentMethods, error: pmErr },
+    { data: invoices, error: invErr },
   ] = await Promise.all([
     admin
       .from("events")
@@ -2084,6 +2085,11 @@ export async function getTenantDetailsAction(tenantId: string) {
       .select("*")
       .eq("tenant_id", tenantId)
       .order("created_at", { ascending: false }),
+    admin
+      .from("invoices")
+      .select("*")
+      .eq("tenant_id", tenantId)
+      .order("created_at", { ascending: false }),
   ]);
 
   if (eventsErr) return { success: false, error: eventsErr.message };
@@ -2094,6 +2100,7 @@ export async function getTenantDetailsAction(tenantId: string) {
     events: events || [],
     users: users || [],
     paymentMethods: pmErr ? [] : paymentMethods || [],
+    invoices: invErr ? [] : invoices || [],
   };
 }
 
@@ -2163,6 +2170,51 @@ export async function deleteTenantPaymentMethodAction(methodId: string) {
   const admin = createAdminClient();
 
   const { error } = await admin.from("payment_methods").delete().eq("id", methodId);
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function createTenantInvoiceAction(data: {
+  tenantId: string;
+  amount: number;
+  description: string;
+  dueDate?: string;
+}) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const { error } = await admin.from("invoices").insert([
+    {
+      tenant_id: data.tenantId,
+      amount: data.amount,
+      description: data.description.trim(),
+      due_date: data.dueDate || null,
+      status: "pending",
+    },
+  ]);
+
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function markInvoicePaidAction(invoiceId: string) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const { error } = await admin
+    .from("invoices")
+    .update({ status: "paid", paid_at: new Date().toISOString() })
+    .eq("id", invoiceId);
+
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function deleteInvoiceAction(invoiceId: string) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const { error } = await admin.from("invoices").delete().eq("id", invoiceId);
   if (error) return { success: false, error: error.message };
   return { success: true };
 }
