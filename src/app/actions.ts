@@ -1871,19 +1871,26 @@ export async function getSuperAdminDashboardAction() {
     const tOrders = (orders || []).filter((o) => o.tenant_id === t.id);
     const paidOrders = tOrders.filter((o) => o.status === "paid");
     const revenue = paidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
+    const commissionPct = Number(t.commission_percent ?? 5);
+    const platformCommission = Math.round(revenue * (commissionPct / 100));
 
     return {
       ...t,
+      plan: t.plan || "pro",
+      subscription_status: t.subscription_status || "active",
+      max_events: t.max_events ?? 10,
+      max_users: t.max_users ?? 10,
+      commission_percent: commissionPct,
       usersCount: tUsers.length,
       eventsCount: tEvents.length,
       ordersCount: paidOrders.length,
       revenue,
+      platformCommission,
     };
   });
 
-  const totalRevenue = (orders || [])
-    .filter((o) => o.status === "paid")
-    .reduce((sum, o) => sum + Number(o.total || 0), 0);
+  const totalRevenue = tenantList.reduce((sum, t) => sum + t.revenue, 0);
+  const totalCommission = tenantList.reduce((sum, t) => sum + t.platformCommission, 0);
 
   return {
     success: true,
@@ -1894,11 +1901,22 @@ export async function getSuperAdminDashboardAction() {
       totalUsers: (profiles || []).length,
       totalEvents: (events || []).length,
       totalRevenue,
+      totalCommission,
     },
   };
 }
 
-export async function createTenantAction(data: { name: string; slug: string }) {
+export async function createTenantAction(data: {
+  name: string;
+  slug: string;
+  plan?: string;
+  max_events?: number;
+  max_users?: number;
+  commission_percent?: number;
+  adminEmail?: string;
+  adminPassword?: string;
+  adminName?: string;
+}) {
   await requireAdmin();
   const admin = createAdminClient();
   const cleanSlug = (data.slug || data.name)
@@ -1907,15 +1925,72 @@ export async function createTenantAction(data: { name: string; slug: string }) {
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/(^-|-$)/g, "");
 
-  const { error } = await admin
+  const { data: createdTenant, error } = await admin
     .from("tenants")
-    .insert([{ name: data.name.trim(), slug: cleanSlug, is_active: true }]);
+    .insert([
+      {
+        name: data.name.trim(),
+        slug: cleanSlug,
+        is_active: true,
+        plan: data.plan || "pro",
+        subscription_status: "active",
+        max_events: data.max_events ?? 10,
+        max_users: data.max_users ?? 10,
+        commission_percent: data.commission_percent ?? 5,
+      },
+    ])
+    .select("id")
+    .single();
 
-  if (error) return { success: false, error: error.message };
+  if (error || !createdTenant) {
+    return { success: false, error: error?.message || "No se pudo crear la empresa" };
+  }
+
+  // Onboarding: crear usuario administrador inicial si se proporcionó
+  if (data.adminEmail?.trim() && data.adminPassword?.trim()) {
+    const { data: authData, error: authErr } = await admin.auth.admin.createUser({
+      email: data.adminEmail.trim(),
+      password: data.adminPassword.trim(),
+      email_confirm: true,
+      user_metadata: { name: data.adminName?.trim() || data.name.trim() },
+    });
+
+    if (authErr) {
+      return {
+        success: true,
+        warning: "Empresa creada, pero falló crear su admin: " + authErr.message,
+      };
+    }
+
+    if (authData.user?.id) {
+      await admin.from("profiles").insert({
+        id: authData.user.id,
+        name: data.adminName?.trim() || data.name.trim(),
+        role: "admin",
+        tenant_id: createdTenant.id,
+      });
+    }
+  }
+
   return { success: true };
 }
 
-export async function updateTenantAction(id: string, data: { name: string; slug: string }) {
+export async function updateTenantAction(
+  id: string,
+  data: {
+    name: string;
+    slug: string;
+    plan?: string;
+    subscription_status?: string;
+    max_events?: number;
+    max_users?: number;
+    commission_percent?: number;
+    primary_color?: string;
+    custom_domain?: string;
+    support_email?: string;
+    support_phone?: string;
+  }
+) {
   await requireAdmin();
   const admin = createAdminClient();
   const cleanSlug = data.slug
@@ -1924,10 +1999,21 @@ export async function updateTenantAction(id: string, data: { name: string; slug:
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/(^-|-$)/g, "");
 
-  const { error } = await admin
-    .from("tenants")
-    .update({ name: data.name.trim(), slug: cleanSlug })
-    .eq("id", id);
+  const payload: Record<string, unknown> = {
+    name: data.name.trim(),
+    slug: cleanSlug,
+  };
+  if (data.plan !== undefined) payload.plan = data.plan;
+  if (data.subscription_status !== undefined) payload.subscription_status = data.subscription_status;
+  if (data.max_events !== undefined) payload.max_events = data.max_events;
+  if (data.max_users !== undefined) payload.max_users = data.max_users;
+  if (data.commission_percent !== undefined) payload.commission_percent = data.commission_percent;
+  if (data.primary_color !== undefined) payload.primary_color = data.primary_color;
+  if (data.custom_domain !== undefined) payload.custom_domain = data.custom_domain || null;
+  if (data.support_email !== undefined) payload.support_email = data.support_email || null;
+  if (data.support_phone !== undefined) payload.support_phone = data.support_phone || null;
+
+  const { error } = await admin.from("tenants").update(payload).eq("id", id);
 
   if (error) return { success: false, error: error.message };
   return { success: true };

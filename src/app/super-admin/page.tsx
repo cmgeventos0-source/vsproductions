@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   Building2,
@@ -19,6 +19,17 @@ import {
   CreditCard,
   Settings,
   X,
+  Crown,
+  TrendingUp,
+  Percent,
+  Palette,
+  Globe,
+  Mail,
+  Phone,
+  CheckCircle2,
+  AlertTriangle,
+  Layers,
+  Activity,
 } from 'lucide-react'
 import {
   getSuperAdminDashboardAction,
@@ -41,10 +52,20 @@ type TenantWithMetrics = {
   slug: string
   is_active: boolean
   created_at: string
+  plan: string
+  subscription_status: string
+  max_events: number
+  max_users: number
+  commission_percent: number
+  primary_color?: string | null
+  custom_domain?: string | null
+  support_email?: string | null
+  support_phone?: string | null
   usersCount: number
   eventsCount: number
   ordersCount: number
   revenue: number
+  platformCommission: number
 }
 
 type GlobalStats = {
@@ -53,6 +74,7 @@ type GlobalStats = {
   totalUsers: number
   totalEvents: number
   totalRevenue: number
+  totalCommission: number
 }
 
 type TenantEvent = {
@@ -80,6 +102,49 @@ type TenantPaymentMethod = {
   is_active: boolean
 }
 
+const PLANS = [
+  {
+    id: 'free',
+    name: 'Free',
+    price: '$0',
+    maxEvents: 2,
+    maxUsers: 3,
+    commission: 10,
+    color: 'text-slate-300',
+    bg: 'bg-slate-500/10 border-slate-500/30',
+    features: ['2 eventos', '3 usuarios', 'Comisión 10%', 'Soporte por email'],
+  },
+  {
+    id: 'pro',
+    name: 'Pro',
+    price: '$99.000',
+    maxEvents: 10,
+    maxUsers: 10,
+    commission: 5,
+    color: 'text-purple-300',
+    bg: 'bg-purple-500/10 border-purple-500/30',
+    features: ['10 eventos', '10 usuarios', 'Comisión 5%', 'Medios de pago propios'],
+  },
+  {
+    id: 'enterprise',
+    name: 'Enterprise',
+    price: '$299.000',
+    maxEvents: 100,
+    maxUsers: 50,
+    commission: 2,
+    color: 'text-amber-300',
+    bg: 'bg-amber-500/10 border-amber-500/30',
+    features: ['100 eventos', '50 usuarios', 'Comisión 2%', 'Dominio personalizado'],
+  },
+]
+
+const STATUS_LABELS: Record<string, { label: string; cls: string }> = {
+  active: { label: 'Activa', cls: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' },
+  trial: { label: 'Prueba', cls: 'bg-blue-500/10 text-blue-400 border-blue-500/30' },
+  past_due: { label: 'Vencida', cls: 'bg-amber-500/10 text-amber-400 border-amber-500/30' },
+  suspended: { label: 'Suspendida', cls: 'bg-red-500/10 text-red-400 border-red-500/30' },
+}
+
 export default function SuperAdminPage() {
   const [tenants, setTenants] = useState<TenantWithMetrics[]>([])
   const [stats, setStats] = useState<GlobalStats>({
@@ -88,18 +153,41 @@ export default function SuperAdminPage() {
     totalUsers: 0,
     totalEvents: 0,
     totalRevenue: 0,
+    totalCommission: 0,
   })
   const [loading, setLoading] = useState(true)
-  const [newName, setNewName] = useState('')
-  const [newSlug, setNewSlug] = useState('')
-  const [creating, setCreating] = useState(false)
   const [search, setSearch] = useState('')
+  const [planFilter, setPlanFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState('all')
   const [error, setError] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
+  // Crear empresa
+  const [showCreate, setShowCreate] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [newSlug, setNewSlug] = useState('')
+  const [newPlan, setNewPlan] = useState('pro')
+  const [newMaxEvents, setNewMaxEvents] = useState(10)
+  const [newMaxUsers, setNewMaxUsers] = useState(10)
+  const [newCommission, setNewCommission] = useState(5)
+  const [newAdminEmail, setNewAdminEmail] = useState('')
+  const [newAdminPassword, setNewAdminPassword] = useState('')
+  const [newAdminName, setNewAdminName] = useState('')
+  const [creating, setCreating] = useState(false)
+
+  // Editar empresa (config completa)
   const [editingTenant, setEditingTenant] = useState<TenantWithMetrics | null>(null)
   const [editName, setEditName] = useState('')
   const [editSlug, setEditSlug] = useState('')
+  const [editPlan, setEditPlan] = useState('pro')
+  const [editStatus, setEditStatus] = useState('active')
+  const [editMaxEvents, setEditMaxEvents] = useState(10)
+  const [editMaxUsers, setEditMaxUsers] = useState(10)
+  const [editCommission, setEditCommission] = useState(5)
+  const [editColor, setEditColor] = useState('#9333ea')
+  const [editDomain, setEditDomain] = useState('')
+  const [editSupportEmail, setEditSupportEmail] = useState('')
+  const [editSupportPhone, setEditSupportPhone] = useState('')
   const [saving, setSaving] = useState(false)
 
   // Panel de administración de empresa
@@ -140,12 +228,6 @@ export default function SuperAdminPage() {
     setLoading(false)
   }
 
-  async function openTenantManager(tenant: TenantWithMetrics) {
-    setSelectedTenant(tenant)
-    setActiveTab('events')
-    await loadTenantDetails(tenant.id)
-  }
-
   async function loadTenantDetails(tenantId: string) {
     setDetailsLoading(true)
     const res = await getTenantDetailsAction(tenantId)
@@ -159,18 +241,52 @@ export default function SuperAdminPage() {
     setDetailsLoading(false)
   }
 
+  async function openTenantManager(tenant: TenantWithMetrics) {
+    setSelectedTenant(tenant)
+    setActiveTab('events')
+    await loadTenantDetails(tenant.id)
+  }
+
+  function applyPlanPreset(planId: string, setEvents: (n: number) => void, setUsers: (n: number) => void, setComm: (n: number) => void) {
+    const p = PLANS.find((x) => x.id === planId)
+    if (!p) return
+    setEvents(p.maxEvents)
+    setUsers(p.maxUsers)
+    setComm(p.commission)
+  }
+
   async function handleCreateTenant(e: React.FormEvent) {
     e.preventDefault()
     setCreating(true)
     setError(null)
 
-    const res = await createTenantAction({ name: newName, slug: newSlug })
+    const res = await createTenantAction({
+      name: newName,
+      slug: newSlug,
+      plan: newPlan,
+      max_events: newMaxEvents,
+      max_users: newMaxUsers,
+      commission_percent: newCommission,
+      adminEmail: newAdminEmail,
+      adminPassword: newAdminPassword,
+      adminName: newAdminName,
+    })
+
     if (!res.success) {
       setError(res.error || 'Error al crear empresa')
     } else {
+      if ((res as any).warning) showToast((res as any).warning)
+      else showToast('Empresa creada exitosamente')
+      setShowCreate(false)
       setNewName('')
       setNewSlug('')
-      showToast('Empresa creada exitosamente')
+      setNewPlan('pro')
+      setNewMaxEvents(10)
+      setNewMaxUsers(10)
+      setNewCommission(5)
+      setNewAdminEmail('')
+      setNewAdminPassword('')
+      setNewAdminName('')
       await loadDashboard()
     }
     setCreating(false)
@@ -190,6 +306,15 @@ export default function SuperAdminPage() {
     setEditingTenant(tenant)
     setEditName(tenant.name)
     setEditSlug(tenant.slug)
+    setEditPlan(tenant.plan || 'pro')
+    setEditStatus(tenant.subscription_status || 'active')
+    setEditMaxEvents(tenant.max_events ?? 10)
+    setEditMaxUsers(tenant.max_users ?? 10)
+    setEditCommission(tenant.commission_percent ?? 5)
+    setEditColor(tenant.primary_color || '#9333ea')
+    setEditDomain(tenant.custom_domain || '')
+    setEditSupportEmail(tenant.support_email || '')
+    setEditSupportPhone(tenant.support_phone || '')
   }
 
   async function handleUpdateTenant(e: React.FormEvent) {
@@ -199,11 +324,20 @@ export default function SuperAdminPage() {
     const res = await updateTenantAction(editingTenant.id, {
       name: editName,
       slug: editSlug,
+      plan: editPlan,
+      subscription_status: editStatus,
+      max_events: editMaxEvents,
+      max_users: editMaxUsers,
+      commission_percent: editCommission,
+      primary_color: editColor,
+      custom_domain: editDomain,
+      support_email: editSupportEmail,
+      support_phone: editSupportPhone,
     })
     if (!res.success) {
       showToast('Error: ' + res.error)
     } else {
-      showToast('Empresa actualizada')
+      showToast('Configuración de empresa actualizada')
       setEditingTenant(null)
       await loadDashboard()
     }
@@ -315,11 +449,20 @@ export default function SuperAdminPage() {
       maximumFractionDigits: 0,
     }).format(val)
 
-  const filteredTenants = tenants.filter(
-    (t) =>
-      t.name.toLowerCase().includes(search.toLowerCase()) ||
-      t.slug.toLowerCase().includes(search.toLowerCase())
-  )
+  const filteredTenants = useMemo(() => {
+    return tenants.filter((t) => {
+      const matchSearch =
+        t.name.toLowerCase().includes(search.toLowerCase()) ||
+        t.slug.toLowerCase().includes(search.toLowerCase())
+      const matchPlan = planFilter === 'all' || (t.plan || 'pro') === planFilter
+      const matchStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'inactive' ? !t.is_active : (t.subscription_status || 'active') === statusFilter)
+      return matchSearch && matchPlan && matchStatus
+    })
+  }, [tenants, search, planFilter, statusFilter])
+
+  const planMeta = (planId: string) => PLANS.find((p) => p.id === planId) || PLANS[1]
 
   if (loading) {
     return (
@@ -331,17 +474,17 @@ export default function SuperAdminPage() {
 
   return (
     <div className="min-h-screen bg-[#0b0d17] text-white p-4 sm:p-8">
-      <div className="max-w-6xl mx-auto space-y-6">
+      <div className="max-w-7xl mx-auto space-y-6">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-6">
           <div className="flex items-center gap-3">
             <div className="p-3 bg-purple-600/20 border border-purple-500/30 rounded-2xl text-purple-400">
-              <Building2 className="w-8 h-8" />
+              <Crown className="w-8 h-8" />
             </div>
             <div>
               <h1 className="text-2xl sm:text-3xl font-black">Panel SaaS — Super Admin</h1>
               <p className="text-sm text-gray-400">
-                Control total de empresas, eventos, usuarios y medios de pago
+                Control total de empresas, planes, comisiones, eventos, usuarios y medios de pago
               </p>
             </div>
           </div>
@@ -362,7 +505,7 @@ export default function SuperAdminPage() {
         </div>
 
         {/* KPIs Globales */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
           <div className="glass-card p-5 space-y-1">
             <div className="flex items-center justify-between text-xs text-gray-400">
               <span>Empresas Activas</span>
@@ -394,6 +537,41 @@ export default function SuperAdminPage() {
             </div>
             <p className="text-2xl font-black text-emerald-400">{formatCOP(stats.totalRevenue)}</p>
           </div>
+          <div className="glass-card p-5 space-y-1">
+            <div className="flex items-center justify-between text-xs text-gray-400">
+              <span>Comisión Plataforma</span>
+              <Percent className="w-4 h-4 text-pink-400" />
+            </div>
+            <p className="text-2xl font-black text-pink-400">{formatCOP(stats.totalCommission)}</p>
+          </div>
+        </div>
+
+        {/* Planes */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {PLANS.map((plan) => {
+            const count = tenants.filter((t) => (t.plan || 'pro') === plan.id).length
+            return (
+              <div key={plan.id} className={`glass-card p-5 border ${plan.bg}`}>
+                <div className="flex items-center justify-between">
+                  <span className={`text-xs font-black uppercase tracking-wider ${plan.color}`}>
+                    Plan {plan.name}
+                  </span>
+                  <span className="text-xs text-gray-400">{count} empresas</span>
+                </div>
+                <p className="text-2xl font-black mt-1">
+                  {plan.price}
+                  <span className="text-xs font-normal text-gray-400"> /mes</span>
+                </p>
+                <ul className="mt-3 space-y-1 text-xs text-gray-300">
+                  {plan.features.map((f) => (
+                    <li key={f} className="flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> {f}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )
+          })}
         </div>
 
         {error && (
@@ -403,34 +581,135 @@ export default function SuperAdminPage() {
           </div>
         )}
 
-        {/* Crear nueva empresa */}
-        <div className="glass-card p-6 space-y-4">
-          <h2 className="text-lg font-bold">Registrar Nueva Empresa (Tenant)</h2>
-          <form onSubmit={handleCreateTenant} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <input
-              type="text"
-              placeholder="Nombre de la Empresa (Ej: Productora XYZ)"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              required
-              className="input text-sm py-2.5"
-            />
-            <input
-              type="text"
-              placeholder="Slug único (Ej: productora-xyz)"
-              value={newSlug}
-              onChange={(e) => setNewSlug(e.target.value)}
-              className="input text-sm py-2.5"
-            />
-            <button
-              type="submit"
-              disabled={creating}
-              className="btn-primary py-2.5 text-sm font-bold flex items-center justify-center gap-2"
-            >
-              {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-              Crear Empresa
-            </button>
-          </form>
+        {/* Crear nueva empresa (onboarding completo) */}
+        <div className="glass-card overflow-hidden">
+          <button
+            onClick={() => setShowCreate(!showCreate)}
+            className="w-full p-5 flex items-center justify-between hover:bg-white/[0.02] transition-colors"
+          >
+            <span className="font-bold flex items-center gap-2">
+              <Plus className="w-4 h-4 text-purple-400" /> Registrar Nueva Empresa (Tenant)
+            </span>
+            <span className="text-xs text-gray-400">{showCreate ? 'Cerrar' : 'Abrir'}</span>
+          </button>
+
+          {showCreate && (
+            <form onSubmit={handleCreateTenant} className="p-5 border-t border-white/10 space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-gray-400 block mb-1">Nombre de la Empresa *</label>
+                  <input
+                    type="text"
+                    placeholder="Ej: Productora XYZ"
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    required
+                    className="input text-sm py-2.5 w-full"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-gray-400 block mb-1">Slug único</label>
+                  <input
+                    type="text"
+                    placeholder="Ej: productora-xyz"
+                    value={newSlug}
+                    onChange={(e) => setNewSlug(e.target.value)}
+                    className="input text-sm py-2.5 w-full"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="text-xs text-gray-400 block mb-1">Plan</label>
+                  <select
+                    className="input text-sm py-2.5 w-full"
+                    value={newPlan}
+                    onChange={(e) => {
+                      setNewPlan(e.target.value)
+                      applyPlanPreset(e.target.value, setNewMaxEvents, setNewMaxUsers, setNewCommission)
+                    }}
+                  >
+                    {PLANS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs text-gray-400 block mb-1">Máx. Eventos</label>
+                  <input
+                    type="number"
+                    className="input text-sm py-2.5 w-full"
+                    value={newMaxEvents}
+                    onChange={(e) => setNewMaxEvents(Number(e.target.value))}
+                    min={1}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-gray-400 block mb-1">Máx. Usuarios</label>
+                  <input
+                    type="number"
+                    className="input text-sm py-2.5 w-full"
+                    value={newMaxUsers}
+                    onChange={(e) => setNewMaxUsers(Number(e.target.value))}
+                    min={1}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-gray-400 block mb-1">Comisión (%)</label>
+                  <input
+                    type="number"
+                    className="input text-sm py-2.5 w-full"
+                    value={newCommission}
+                    onChange={(e) => setNewCommission(Number(e.target.value))}
+                    min={0}
+                    max={100}
+                    step="0.5"
+                  />
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 space-y-3">
+                <p className="text-xs font-bold text-purple-300 flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5" /> Usuario Administrador Inicial (opcional)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    placeholder="Nombre del admin"
+                    value={newAdminName}
+                    onChange={(e) => setNewAdminName(e.target.value)}
+                    className="input text-xs py-2"
+                  />
+                  <input
+                    type="email"
+                    placeholder="Email del admin"
+                    value={newAdminEmail}
+                    onChange={(e) => setNewAdminEmail(e.target.value)}
+                    className="input text-xs py-2"
+                  />
+                  <input
+                    type="password"
+                    placeholder="Contraseña (mín. 6)"
+                    value={newAdminPassword}
+                    onChange={(e) => setNewAdminPassword(e.target.value)}
+                    className="input text-xs py-2"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={creating}
+                className="btn-primary py-2.5 px-6 text-sm font-bold flex items-center justify-center gap-2"
+              >
+                {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                Crear Empresa
+              </button>
+            </form>
+          )}
         </div>
 
         {/* Listado de Empresas con Métricas */}
@@ -439,96 +718,173 @@ export default function SuperAdminPage() {
             <span className="font-bold">
               Empresas de la Plataforma ({filteredTenants.length})
             </span>
-            <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Buscar por nombre o slug..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="input text-xs pl-9 py-2 w-full"
-              />
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-56">
+                <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Buscar por nombre o slug..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="input text-xs pl-9 py-2 w-full"
+                />
+              </div>
+              <select
+                className="input text-xs py-2"
+                value={planFilter}
+                onChange={(e) => setPlanFilter(e.target.value)}
+              >
+                <option value="all">Todos los planes</option>
+                {PLANS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Plan {p.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="input text-xs py-2"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="all">Todos los estados</option>
+                <option value="active">Activa</option>
+                <option value="trial">Prueba</option>
+                <option value="past_due">Vencida</option>
+                <option value="suspended">Suspendida</option>
+                <option value="inactive">Deshabilitada</option>
+              </select>
             </div>
           </div>
 
           <div className="divide-y divide-white/5">
-            {filteredTenants.map((tenant) => (
-              <div
-                key={tenant.id}
-                className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-white/[0.02] transition-colors"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-3">
-                    <span className="font-bold text-base">{tenant.name}</span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                        tenant.is_active
-                          ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                          : 'bg-red-500/10 text-red-400 border border-red-500/20'
-                      }`}
-                    >
-                      {tenant.is_active ? 'Activo' : 'Deshabilitado'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-gray-400">
-                    Slug: <code className="text-purple-300 font-mono">{tenant.slug}</code> · ID:{' '}
-                    <span className="font-mono text-[11px]">{tenant.id}</span>
-                  </p>
-                  <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-gray-300">
-                    <span className="flex items-center gap-1">
-                      <Users className="w-3.5 h-3.5 text-blue-400" /> {tenant.usersCount} usuarios
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5 text-amber-400" /> {tenant.eventsCount} eventos
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <DollarSign className="w-3.5 h-3.5 text-emerald-400" /> {tenant.ordersCount} ventas (
-                      {formatCOP(tenant.revenue)})
-                    </span>
-                  </div>
-                </div>
+            {filteredTenants.length === 0 ? (
+              <p className="text-sm text-gray-400 text-center py-10">
+                No hay empresas que coincidan con los filtros.
+              </p>
+            ) : (
+              filteredTenants.map((tenant) => {
+                const plan = planMeta(tenant.plan)
+                const st = STATUS_LABELS[tenant.subscription_status] || STATUS_LABELS.active
+                const eventsUsage = tenant.max_events > 0 ? Math.min(100, Math.round((tenant.eventsCount / tenant.max_events) * 100)) : 0
+                const usersUsage = tenant.max_users > 0 ? Math.min(100, Math.round((tenant.usersCount / tenant.max_users) * 100)) : 0
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={() => openTenantManager(tenant)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 flex items-center gap-1.5"
+                return (
+                  <div
+                    key={tenant.id}
+                    className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-white/[0.02] transition-colors"
                   >
-                    <Settings className="w-3.5 h-3.5" /> Administrar
-                  </button>
-                  <button
-                    onClick={() => openEdit(tenant)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/5 hover:bg-white/10 border border-white/10 flex items-center gap-1.5"
-                  >
-                    <Pencil className="w-3.5 h-3.5" /> Editar
-                  </button>
-                  <button
-                    onClick={() => handleToggleStatus(tenant.id, tenant.is_active)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors ${
-                      tenant.is_active
-                        ? 'bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20'
-                        : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20'
-                    }`}
-                  >
-                    {tenant.is_active ? (
-                      <>
-                        <ToggleRight className="w-4 h-4" /> Deshabilitar
-                      </>
-                    ) : (
-                      <>
-                        <ToggleLeft className="w-4 h-4" /> Habilitar
-                      </>
-                    )}
-                  </button>
-                  <button
-                    onClick={() => handleDeleteTenant(tenant)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 flex items-center gap-1.5"
-                    title="Eliminar empresa"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
+                    <div className="space-y-2 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-base">{tenant.name}</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase border ${plan.bg} ${plan.color}`}>
+                          {plan.name}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase border ${st.cls}`}>
+                          {st.label}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                            tenant.is_active
+                              ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                              : 'bg-red-500/10 text-red-400 border border-red-500/20'
+                          }`}
+                        >
+                          {tenant.is_active ? 'Activo' : 'Deshabilitado'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-400">
+                        Slug: <code className="text-purple-300 font-mono">{tenant.slug}</code> · Comisión:{' '}
+                        <span className="text-pink-300 font-bold">{tenant.commission_percent}%</span>
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-4 text-xs text-gray-300">
+                        <span className="flex items-center gap-1">
+                          <Users className="w-3.5 h-3.5 text-blue-400" /> {tenant.usersCount}/{tenant.max_users} usuarios
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Calendar className="w-3.5 h-3.5 text-amber-400" /> {tenant.eventsCount}/{tenant.max_events} eventos
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <DollarSign className="w-3.5 h-3.5 text-emerald-400" /> {tenant.ordersCount} ventas (
+                          {formatCOP(tenant.revenue)})
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <TrendingUp className="w-3.5 h-3.5 text-pink-400" /> Comisión:{' '}
+                          {formatCOP(tenant.platformCommission)}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3 max-w-md pt-1">
+                        <div>
+                          <div className="flex justify-between text-[10px] text-gray-400 mb-1">
+                            <span>Eventos</span>
+                            <span>{eventsUsage}%</span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${eventsUsage >= 90 ? 'bg-red-500' : 'bg-amber-400'}`}
+                              style={{ width: `${eventsUsage}%` }}
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <div className="flex justify-between text-[10px] text-gray-400 mb-1">
+                            <span>Usuarios</span>
+                            <span>{usersUsage}%</span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${usersUsage >= 90 ? 'bg-red-500' : 'bg-blue-400'}`}
+                              style={{ width: `${usersUsage}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() => openTenantManager(tenant)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 flex items-center gap-1.5"
+                      >
+                        <Settings className="w-3.5 h-3.5" /> Administrar
+                      </button>
+                      <button
+                        onClick={() => openEdit(tenant)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/5 hover:bg-white/10 border border-white/10 flex items-center gap-1.5"
+                      >
+                        <Pencil className="w-3.5 h-3.5" /> Configurar
+                      </button>
+                      <button
+                        onClick={() => handleToggleStatus(tenant.id, tenant.is_active)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                          tenant.is_active
+                            ? 'bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20'
+                            : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20'
+                        }`}
+                      >
+                        {tenant.is_active ? (
+                          <>
+                            <ToggleRight className="w-4 h-4" /> Deshabilitar
+                          </>
+                        ) : (
+                          <>
+                            <ToggleLeft className="w-4 h-4" /> Habilitar
+                          </>
+                        )}
+                      </button>
+                      <button
+                        onClick={() => handleDeleteTenant(tenant)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 flex items-center gap-1.5"
+                        title="Eliminar empresa"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )
+              })
+            )}
           </div>
         </div>
 
@@ -555,10 +911,10 @@ export default function SuperAdminPage() {
               </div>
 
               {/* Tabs */}
-              <div className="flex border-b border-white/10 px-5 gap-4 bg-white/[0.02]">
+              <div className="flex border-b border-white/10 px-5 gap-4 bg-white/[0.02] overflow-x-auto">
                 <button
                   onClick={() => setActiveTab('events')}
-                  className={`py-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors ${
+                  className={`py-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                     activeTab === 'events'
                       ? 'border-purple-500 text-purple-300'
                       : 'border-transparent text-gray-400 hover:text-white'
@@ -568,7 +924,7 @@ export default function SuperAdminPage() {
                 </button>
                 <button
                   onClick={() => setActiveTab('payments')}
-                  className={`py-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors ${
+                  className={`py-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                     activeTab === 'payments'
                       ? 'border-purple-500 text-purple-300'
                       : 'border-transparent text-gray-400 hover:text-white'
@@ -578,7 +934,7 @@ export default function SuperAdminPage() {
                 </button>
                 <button
                   onClick={() => setActiveTab('users')}
-                  className={`py-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors ${
+                  className={`py-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                     activeTab === 'users'
                       ? 'border-purple-500 text-purple-300'
                       : 'border-transparent text-gray-400 hover:text-white'
@@ -779,33 +1135,174 @@ export default function SuperAdminPage() {
           </div>
         )}
 
-        {/* Modal Editar Empresa */}
+        {/* Modal Configurar Empresa (completo) */}
         {editingTenant && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-            <div className="glass-card p-6 w-full max-w-md space-y-4">
-              <h2 className="text-lg font-bold">Editar Empresa: {editingTenant.name}</h2>
-              <form onSubmit={handleUpdateTenant} className="space-y-3">
-                <div>
-                  <label className="text-xs text-gray-400 block mb-1">Nombre</label>
-                  <input
-                    className="input text-sm w-full"
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    required
-                  />
+            <div className="glass-card p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-bold">Configurar Empresa: {editingTenant.name}</h2>
+                <button
+                  onClick={() => setEditingTenant(null)}
+                  className="p-1.5 rounded-lg hover:bg-white/10 text-gray-400"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleUpdateTenant} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs text-gray-400 block mb-1">Nombre</label>
+                    <input
+                      className="input text-sm w-full"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-400 block mb-1">Slug</label>
+                    <input
+                      className="input text-sm w-full"
+                      value={editSlug}
+                      onChange={(e) => setEditSlug(e.target.value)}
+                      required
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="text-xs text-gray-400 block mb-1">Slug</label>
-                  <input
-                    className="input text-sm w-full"
-                    value={editSlug}
-                    onChange={(e) => setEditSlug(e.target.value)}
-                    required
-                  />
+
+                <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 space-y-3">
+                  <p className="text-xs font-bold text-purple-300 flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5" /> Plan y Suscripción
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs text-gray-400 block mb-1">Plan</label>
+                      <select
+                        className="input text-sm w-full"
+                        value={editPlan}
+                        onChange={(e) => {
+                          setEditPlan(e.target.value)
+                          applyPlanPreset(e.target.value, setEditMaxEvents, setEditMaxUsers, setEditCommission)
+                        }}
+                      >
+                        {PLANS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs text-gray-400 block mb-1">Estado suscripción</label>
+                      <select
+                        className="input text-sm w-full"
+                        value={editStatus}
+                        onChange={(e) => setEditStatus(e.target.value)}
+                      >
+                        <option value="active">Activa</option>
+                        <option value="trial">Prueba</option>
+                        <option value="past_due">Vencida</option>
+                        <option value="suspended">Suspendida</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <label className="text-xs text-gray-400 block mb-1">Máx. Eventos</label>
+                      <input
+                        type="number"
+                        className="input text-sm w-full"
+                        value={editMaxEvents}
+                        onChange={(e) => setEditMaxEvents(Number(e.target.value))}
+                        min={1}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs text-gray-400 block mb-1">Máx. Usuarios</label>
+                      <input
+                        type="number"
+                        className="input text-sm w-full"
+                        value={editMaxUsers}
+                        onChange={(e) => setEditMaxUsers(Number(e.target.value))}
+                        min={1}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs text-gray-400 block mb-1">Comisión (%)</label>
+                      <input
+                        type="number"
+                        className="input text-sm w-full"
+                        value={editCommission}
+                        onChange={(e) => setEditCommission(Number(e.target.value))}
+                        min={0}
+                        max={100}
+                        step="0.5"
+                      />
+                    </div>
+                  </div>
                 </div>
-                <div className="flex gap-2 pt-2">
+
+                <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 space-y-3">
+                  <p className="text-xs font-bold text-purple-300 flex items-center gap-1.5">
+                    <Palette className="w-3.5 h-3.5" /> Branding y Soporte
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs text-gray-400 block mb-1">Color primario</label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={editColor}
+                          onChange={(e) => setEditColor(e.target.value)}
+                          className="h-9 w-12 rounded cursor-pointer bg-transparent"
+                        />
+                        <input
+                          className="input text-xs flex-1"
+                          value={editColor}
+                          onChange={(e) => setEditColor(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-xs text-gray-400 block mb-1 flex items-center gap-1">
+                        <Globe className="w-3 h-3" /> Dominio personalizado
+                      </label>
+                      <input
+                        className="input text-xs w-full"
+                        placeholder="eventos.miempresa.com"
+                        value={editDomain}
+                        onChange={(e) => setEditDomain(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs text-gray-400 block mb-1 flex items-center gap-1">
+                        <Mail className="w-3 h-3" /> Email de soporte
+                      </label>
+                      <input
+                        className="input text-xs w-full"
+                        placeholder="soporte@miempresa.com"
+                        value={editSupportEmail}
+                        onChange={(e) => setEditSupportEmail(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs text-gray-400 block mb-1 flex items-center gap-1">
+                        <Phone className="w-3 h-3" /> Teléfono de soporte
+                      </label>
+                      <input
+                        className="input text-xs w-full"
+                        placeholder="+57 300 000 0000"
+                        value={editSupportPhone}
+                        onChange={(e) => setEditSupportPhone(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex gap-2 pt-1">
                   <button type="submit" disabled={saving} className="btn-primary text-sm flex-1">
-                    {saving ? 'Guardando...' : 'Guardar'}
+                    {saving ? 'Guardando...' : 'Guardar Configuración'}
                   </button>
                   <button
                     type="button"
