@@ -249,8 +249,8 @@ export default function AdminPaymentMethodsPage() {
       .select('role')
       .eq('id', user.id)
       .single();
-    if (profile?.role !== 'admin') {
-      setError('Solo los administradores pueden gestionar los métodos de pago.');
+    if (profile?.role !== 'super_admin') {
+      setError('Solo el Super Admin puede gestionar los métodos de pago desde el Panel SaaS.');
       return false;
     }
     return true;
