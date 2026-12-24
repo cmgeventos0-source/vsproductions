@@ -2069,6 +2069,7 @@ export async function getTenantDetailsAction(tenantId: string) {
     { data: users, error: usersErr },
     { data: paymentMethods, error: pmErr },
     { data: invoices, error: invErr },
+    { data: featureFlags, error: ffErr },
   ] = await Promise.all([
     admin
       .from("events")
@@ -2090,6 +2091,10 @@ export async function getTenantDetailsAction(tenantId: string) {
       .select("*")
       .eq("tenant_id", tenantId)
       .order("created_at", { ascending: false }),
+    admin
+      .from("feature_flags")
+      .select("*")
+      .eq("tenant_id", tenantId),
   ]);
 
   if (eventsErr) return { success: false, error: eventsErr.message };
@@ -2101,6 +2106,7 @@ export async function getTenantDetailsAction(tenantId: string) {
     users: users || [],
     paymentMethods: pmErr ? [] : paymentMethods || [],
     invoices: invErr ? [] : invoices || [],
+    featureFlags: ffErr ? [] : featureFlags || [],
   };
 }
 
@@ -2215,6 +2221,36 @@ export async function deleteInvoiceAction(invoiceId: string) {
   const admin = createAdminClient();
 
   const { error } = await admin.from("invoices").delete().eq("id", invoiceId);
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function trackUsageAction(tenantId: string, featureName: string, count: number = 1) {
+  const admin = createAdminClient();
+  await admin
+    .from("usage_logs")
+    .insert([{ tenant_id: tenantId, feature_name: featureName, usage_count: count }]);
+  return { success: true };
+}
+
+export async function checkFeatureAction(tenantId: string, featureName: string) {
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("feature_flags")
+    .select("is_enabled")
+    .eq("tenant_id", tenantId)
+    .eq("feature_name", featureName)
+    .maybeSingle();
+  return data?.is_enabled ?? false;
+}
+
+export async function setFeatureFlagAction(tenantId: string, featureName: string, isEnabled: boolean) {
+  await requireAdmin();
+  const admin = createAdminClient();
+  const { error } = await admin.from("feature_flags").upsert(
+    { tenant_id: tenantId, feature_name: featureName, is_enabled: isEnabled },
+    { onConflict: "tenant_id, feature_name" }
+  );
   if (error) return { success: false, error: error.message };
   return { success: true };
 }

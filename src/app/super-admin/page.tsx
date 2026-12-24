@@ -46,6 +46,7 @@ import {
   createTenantInvoiceAction,
   markInvoicePaidAction,
   deleteInvoiceAction,
+  setFeatureFlagAction,
 } from '../actions'
 
 export const dynamic = 'force-dynamic'
@@ -114,6 +115,12 @@ type TenantInvoice = {
   paid_at?: string | null
   description: string
   created_at: string
+}
+
+type FeatureFlag = {
+  id: string
+  feature_name: string
+  is_enabled: boolean
 }
 
 const PLANS = [
@@ -206,12 +213,13 @@ export default function SuperAdminPage() {
 
   // Panel de administración de empresa
   const [selectedTenant, setSelectedTenant] = useState<TenantWithMetrics | null>(null)
-  const [activeTab, setActiveTab] = useState<'events' | 'payments' | 'users' | 'invoices'>('events')
+  const [activeTab, setActiveTab] = useState<'events' | 'payments' | 'users' | 'invoices' | 'features'>('events')
   const [detailsLoading, setDetailsLoading] = useState(false)
   const [tenantEvents, setTenantEvents] = useState<TenantEvent[]>([])
   const [tenantUsers, setTenantUsers] = useState<TenantUser[]>([])
   const [tenantPaymentMethods, setTenantPaymentMethods] = useState<TenantPaymentMethod[]>([])
   const [tenantInvoices, setTenantInvoices] = useState<TenantInvoice[]>([])
+  const [tenantFeatureFlags, setTenantFeatureFlags] = useState<FeatureFlag[]>([])
 
   // Formulario de medio de pago por empresa
   const [pmName, setPmName] = useState('')
@@ -257,6 +265,7 @@ export default function SuperAdminPage() {
       setTenantUsers(res.users || [])
       setTenantPaymentMethods(res.paymentMethods || [])
       setTenantInvoices(res.invoices || [])
+      setTenantFeatureFlags(res.featureFlags || [])
     } else {
       showToast('Error cargando detalles: ' + res.error)
     }
@@ -506,6 +515,17 @@ export default function SuperAdminPage() {
       showToast('Error: ' + res.error)
     } else {
       showToast('Factura eliminada')
+      await loadTenantDetails(selectedTenant.id)
+    }
+  }
+
+  async function handleToggleFeatureFlag(featureName: string, isEnabled: boolean) {
+    if (!selectedTenant) return
+    const res = await setFeatureFlagAction(selectedTenant.id, featureName, !isEnabled)
+    if (!res.success) {
+      showToast('Error: ' + res.error)
+    } else {
+      showToast(isEnabled ? 'Función desactivada' : 'Función activada')
       await loadTenantDetails(selectedTenant.id)
     }
   }
@@ -1022,6 +1042,16 @@ export default function SuperAdminPage() {
                   <Users className="w-4 h-4" /> Usuarios ({tenantUsers.length})
                 </button>
                 <button
+                  onClick={() => setActiveTab('features')}
+                  className={`py-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                    activeTab === 'features'
+                      ? 'border-purple-500 text-purple-300'
+                      : 'border-transparent text-gray-400 hover:text-white'
+                  }`}
+                >
+                  <Settings className="w-4 h-4" /> Funciones ({tenantFeatureFlags.length})
+                </button>
+                <button
                   onClick={() => setActiveTab('invoices')}
                   className={`py-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                     activeTab === 'invoices'
@@ -1273,6 +1303,38 @@ export default function SuperAdminPage() {
                         ))
                       )}
                     </div>
+                  </div>
+                ) : activeTab === 'features' ? (
+                  <div className="space-y-3">
+                    {tenantFeatureFlags.length === 0 ? (
+                      <p className="text-sm text-gray-400 text-center py-8">
+                        No hay funciones configuradas para esta empresa.
+                      </p>
+                    ) : (
+                      tenantFeatureFlags.map((ff) => (
+                        <div
+                          key={ff.id}
+                          className="p-4 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between"
+                        >
+                          <div>
+                            <p className="font-bold text-sm">{ff.feature_name}</p>
+                            <p className="text-xs text-gray-400">
+                              {ff.is_enabled ? 'Activada' : 'Desactivada'}
+                            </p>
+                          </div>
+                          <button
+                            onClick={() => handleToggleFeatureFlag(ff.feature_name, ff.is_enabled)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
+                              ff.is_enabled
+                                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                                : 'bg-gray-500/10 text-gray-400 border-gray-500/20'
+                            }`}
+                          >
+                            {ff.is_enabled ? 'Desactivar' : 'Activar'}
+                          </button>
+                        </div>
+                      ))
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-3">
