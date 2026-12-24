@@ -42,6 +42,7 @@ import {
   deleteEventFromSuperAdminAction,
   saveTenantPaymentMethodAction,
   deleteTenantPaymentMethodAction,
+  startImpersonationAction,
 } from '../actions'
 
 export const dynamic = 'force-dynamic'
@@ -439,6 +440,16 @@ export default function SuperAdminPage() {
     } else {
       showToast('Medio de pago eliminado')
       await loadTenantDetails(selectedTenant.id)
+    }
+  }
+
+  async function handleImpersonate(tenant: TenantWithMetrics) {
+    const res = await startImpersonationAction(tenant.id)
+    if (res.success) {
+      showToast(`Iniciando sesión como ${tenant.name}...`)
+      window.location.href = '/admin'
+    } else {
+      showToast('Error al suplantar identidad')
     }
   }
 
@@ -844,10 +855,11 @@ export default function SuperAdminPage() {
 
                     <div className="flex flex-wrap items-center gap-2">
                       <button
-                        onClick={() => openTenantManager(tenant)}
-                        className="px-3 py-1.5 rounded-xl text-xs font-bold bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 flex items-center gap-1.5"
+                        onClick={() => handleImpersonate(tenant)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 flex items-center gap-1.5"
+                        title="Entrar como esta empresa"
                       >
-                        <Settings className="w-3.5 h-3.5" /> Administrar
+                        🔑 Suplantar
                       </button>
                       <button
                         onClick={() => openEdit(tenant)}
