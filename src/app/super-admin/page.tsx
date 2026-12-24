@@ -214,6 +214,7 @@ export default function SuperAdminPage() {
   // Panel de administración de empresa
   const [selectedTenant, setSelectedTenant] = useState<TenantWithMetrics | null>(null)
   const [activeTab, setActiveTab] = useState<'events' | 'payments' | 'users' | 'invoices' | 'features'>('events')
+  const [activeMenu, setActiveMenu] = useState<'dashboard' | 'empresas' | 'auditoria'>('dashboard')
   const [detailsLoading, setDetailsLoading] = useState(false)
   const [tenantEvents, setTenantEvents] = useState<TenantEvent[]>([])
   const [tenantUsers, setTenantUsers] = useState<TenantUser[]>([])
@@ -602,7 +603,29 @@ export default function SuperAdminPage() {
           </div>
         </div>
 
+        {/* Menú de navegación */}
+        <div className="flex gap-2 border-b border-white/10 pb-3 overflow-x-auto">
+          {[
+            { id: 'dashboard', label: 'Dashboard' },
+            { id: 'empresas', label: 'Empresas' },
+            { id: 'auditoria', label: 'Auditoría' },
+          ].map((item) => (
+            <button
+              key={item.id}
+              onClick={() => setActiveMenu(item.id as any)}
+              className={`px-4 py-2 rounded-xl text-xs font-bold border transition-colors whitespace-nowrap ${
+                activeMenu === item.id
+                  ? 'bg-purple-600/20 text-purple-300 border-purple-500/30'
+                  : 'text-gray-400 hover:text-white border-transparent'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
         {/* KPIs Globales */}
+        {activeMenu === 'dashboard' && (
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
           <div className="glass-card p-5 space-y-1">
             <div className="flex items-center justify-between text-xs text-gray-400">
@@ -643,6 +666,7 @@ export default function SuperAdminPage() {
             <p className="text-2xl font-black text-pink-400">{formatCOP(stats.totalCommission)}</p>
           </div>
         </div>
+        )}
 
         {/* Planes */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -672,6 +696,15 @@ export default function SuperAdminPage() {
           })}
         </div>
 
+        {/* Auditoría */}
+        {activeMenu === 'auditoria' && (
+          <div className="glass-card p-8 text-center">
+            <ShieldAlert className="w-8 h-8 mx-auto mb-4 text-purple-400" />
+            <h2 className="text-2xl font-black mb-4">Auditoría</h2>
+            <p className="text-gray-400 text-lg">Vista de auditoría próxima</p>
+          </div>
+        )}
+
         {error && (
           <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-xl text-sm text-red-300 flex items-center gap-3">
             <ShieldAlert className="w-5 h-5 shrink-0" />
@@ -679,8 +712,10 @@ export default function SuperAdminPage() {
           </div>
         )}
 
-        {/* Crear nueva empresa (onboarding completo) */}
-        <div className="glass-card overflow-hidden">
+        {activeMenu === 'empresas' && (
+          <>
+          {/* Crear nueva empresa (onboarding completo) */}
+          <div className="glass-card overflow-hidden">
           <button
             onClick={() => setShowCreate(!showCreate)}
             className="w-full p-5 flex items-center justify-between hover:bg-white/[0.02] transition-colors"
@@ -986,6 +1021,8 @@ export default function SuperAdminPage() {
             )}
           </div>
         </div>
+          </>
+        )}
 
         {/* Panel de Administración de Empresa Seleccionada */}
         {selectedTenant && (
