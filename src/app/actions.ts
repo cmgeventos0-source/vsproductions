@@ -8,6 +8,25 @@ import { generateSecureTicketCode } from "@/lib/ticket-utils";
 import { getZonePricing, getZoneMinorPrice, getZonePackagePromo } from "@/lib/pricing";
 import { EmailService } from "@/lib/services/emailService";
 import { getMercadoPagoConfig, saveMercadoPagoConfig, validateMercadoPagoConfig, MercadoPagoConfig } from "@/config/mercadopago.config";
+import { cookies } from "next/headers";
+
+export async function startImpersonationAction(tenantId: string) {
+  await requireAdmin();
+  const cookieStore = await cookies();
+  cookieStore.set("impersonated_tenant_id", tenantId, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+  });
+  return { success: true };
+}
+
+export async function stopImpersonationAction() {
+  const cookieStore = await cookies();
+  cookieStore.delete("impersonated_tenant_id");
+  return { success: true };
+}
 
 export async function signOut() {
   const supabase = await createClient();
