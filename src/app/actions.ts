@@ -1840,3 +1840,224 @@ export async function resetEventAction(eventId: string) {
     message: `Evento reseteado: ${orderIds.length} órdenes eliminadas, aforos y sillas restaurados a 0.`,
   };
 }
+
+// ============================================================================
+// SUPER ADMIN / SAAS ACTIONS
+// ============================================================================
+
+export async function getSuperAdminDashboardAction() {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const [
+    { data: tenants, error: tenantsErr },
+    { data: profiles },
+    { data: events },
+    { data: orders },
+  ] = await Promise.all([
+    admin.from("tenants").select("*").order("created_at", { ascending: false }),
+    admin.from("profiles").select("id, tenant_id, role"),
+    admin.from("events").select("id, tenant_id, is_active"),
+    admin.from("orders").select("id, tenant_id, status, total"),
+  ]);
+
+  if (tenantsErr) {
+    return { success: false, error: tenantsErr.message };
+  }
+
+  const tenantList = (tenants || []).map((t) => {
+    const tUsers = (profiles || []).filter((p) => p.tenant_id === t.id);
+    const tEvents = (events || []).filter((e) => e.tenant_id === t.id);
+    const tOrders = (orders || []).filter((o) => o.tenant_id === t.id);
+    const paidOrders = tOrders.filter((o) => o.status === "paid");
+    const revenue = paidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
+
+    return {
+      ...t,
+      usersCount: tUsers.length,
+      eventsCount: tEvents.length,
+      ordersCount: paidOrders.length,
+      revenue,
+    };
+  });
+
+  const totalRevenue = (orders || [])
+    .filter((o) => o.status === "paid")
+    .reduce((sum, o) => sum + Number(o.total || 0), 0);
+
+  return {
+    success: true,
+    tenants: tenantList,
+    stats: {
+      totalTenants: tenantList.length,
+      activeTenants: tenantList.filter((t) => t.is_active).length,
+      totalUsers: (profiles || []).length,
+      totalEvents: (events || []).length,
+      totalRevenue,
+    },
+  };
+}
+
+export async function createTenantAction(data: { name: string; slug: string }) {
+  await requireAdmin();
+  const admin = createAdminClient();
+  const cleanSlug = (data.slug || data.name)
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/(^-|-$)/g, "");
+
+  const { error } = await admin
+    .from("tenants")
+    .insert([{ name: data.name.trim(), slug: cleanSlug, is_active: true }]);
+
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function updateTenantAction(id: string, data: { name: string; slug: string }) {
+  await requireAdmin();
+  const admin = createAdminClient();
+  const cleanSlug = data.slug
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/(^-|-$)/g, "");
+
+  const { error } = await admin
+    .from("tenants")
+    .update({ name: data.name.trim(), slug: cleanSlug })
+    .eq("id", id);
+
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function toggleTenantStatusAction(id: string, isActive: boolean) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const { error } = await admin
+    .from("tenants")
+    .update({ is_active: !isActive })
+    .eq("id", id);
+
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function deleteTenantAction(id: string) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const { error } = await admin.from("tenants").delete().eq("id", id);
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function getTenantDetailsAction(tenantId: string) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const [
+    { data: events, error: eventsErr },
+    { data: users, error: usersErr },
+    { data: paymentMethods, error: pmErr },
+  ] = await Promise.all([
+    admin
+      .from("events")
+      .select("id, name, slug, is_active, created_at, category_id")
+      .eq("tenant_id", tenantId)
+      .order("created_at", { ascending: false }),
+    admin
+      .from("profiles")
+      .select("id, name, role, created_at")
+      .eq("tenant_id", tenantId)
+      .order("created_at", { ascending: false }),
+    admin
+      .from("payment_methods")
+      .select("*")
+      .eq("tenant_id", tenantId)
+      .order("created_at", { ascending: false }),
+  ]);
+
+  if (eventsErr) return { success: false, error: eventsErr.message };
+  if (usersErr) return { success: false, error: usersErr.message };
+
+  return {
+    success: true,
+    events: events || [],
+    users: users || [],
+    paymentMethods: pmErr ? [] : paymentMethods || [],
+  };
+}
+
+export async function toggleEventStatusFromSuperAdminAction(eventId: string, isActive: boolean) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const { error } = await admin
+    .from("events")
+    .update({ is_active: !isActive })
+    .eq("id", eventId);
+
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function deleteEventFromSuperAdminAction(eventId: string) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const { error } = await admin.from("events").delete().eq("id", eventId);
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function saveTenantPaymentMethodAction(
+  tenantId: string,
+  data: {
+    id?: string;
+    name: string;
+    type: string;
+    account_number?: string;
+    account_holder?: string;
+    instructions?: string;
+    is_active?: boolean;
+  }
+) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const payload = {
+    tenant_id: tenantId,
+    name: data.name.trim(),
+    type: data.type,
+    account_number: data.account_number?.trim() || null,
+    account_holder: data.account_holder?.trim() || null,
+    instructions: data.instructions?.trim() || null,
+    is_active: data.is_active ?? true,
+  };
+
+  if (data.id) {
+    const { error } = await admin
+      .from("payment_methods")
+      .update(payload)
+      .eq("id", data.id);
+    if (error) return { success: false, error: error.message };
+  } else {
+    const { error } = await admin.from("payment_methods").insert([payload]);
+    if (error) return { success: false, error: error.message };
+  }
+
+  return { success: true };
+}
+
+export async function deleteTenantPaymentMethodAction(methodId: string) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const { error } = await admin.from("payment_methods").delete().eq("id", methodId);
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
