@@ -42,7 +42,7 @@ export async function requireAuth(): Promise<AuthenticatedUser> {
 export async function requireAdmin(): Promise<AuthenticatedUser> {
   const user = await requireAuth();
 
-  if (user.role !== "admin") {
+  if (user.role !== "admin" && user.role !== "super_admin") {
     throw new Error("Acceso denegado: Se requieren permisos de administrador.");
   }
 
