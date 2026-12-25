@@ -1443,12 +1443,19 @@ export async function createUserAction(data: {
   const userId = authData.user?.id;
   if (!userId) return { success: false, error: "No se pudo crear el usuario" };
 
-  const { error: profileError } = await admin.from("profiles").insert({
-    id: userId,
-    name: data.name,
-    role: data.role ?? "customer",
-    tenant_id: data.tenant_id ?? null,
-  });
+  // Upsert del perfil: si el trigger de auth ya creó el perfil (ON CONFLICT DO NOTHING),
+  // actualizamos rol/tenant para no duplicar filas.
+  const { error: profileError } = await admin
+    .from("profiles")
+    .upsert(
+      {
+        id: userId,
+        name: data.name,
+        role: data.role ?? "customer",
+        tenant_id: data.tenant_id ?? null,
+      },
+      { onConflict: "id" }
+    );
 
   if (profileError) {
     // Rollback: eliminar el usuario de auth si falla el perfil
@@ -2021,12 +2028,25 @@ export async function createTenantAction(data: {
     }
 
     if (authData.user?.id) {
-      await admin.from("profiles").insert({
-        id: authData.user.id,
-        name: data.adminName?.trim() || data.name.trim(),
-        role: "admin",
-        tenant_id: createdTenant.id,
-      });
+      // Upsert: el trigger de auth puede haber creado el perfil ya
+      const { error: profileError } = await admin
+        .from("profiles")
+        .upsert(
+          {
+            id: authData.user.id,
+            name: data.adminName?.trim() || data.name.trim(),
+            role: "admin",
+            tenant_id: createdTenant.id,
+          },
+          { onConflict: "id" }
+        );
+
+      if (profileError) {
+        return {
+          success: true,
+          warning: "Empresa creada, pero falló crear su admin: " + profileError.message,
+        };
+      }
     }
   }
 
