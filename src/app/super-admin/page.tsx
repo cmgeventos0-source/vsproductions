@@ -49,6 +49,11 @@ import {
   setFeatureFlagAction,
   getAuditLogsAction,
   getUsageStatsAction,
+  getAnnouncementsAction,
+  createAnnouncementAction,
+  deleteAnnouncementAction,
+  getTicketsAction,
+  updateTicketAction,
 } from '../actions'
 
 export const dynamic = 'force-dynamic'
@@ -134,6 +139,26 @@ type AuditLog = {
   record_id?: string | null
   old_data?: any
   new_data?: any
+  created_at: string
+}
+
+type Announcement = {
+  id: string
+  title: string
+  message: string
+  type: 'info' | 'warning' | 'success' | 'error'
+  is_active: boolean
+  starts_at: string
+  ends_at?: string | null
+}
+
+type SupportTicket = {
+  id: string
+  tenant_id: string
+  subject: string
+  status: 'open' | 'in_progress' | 'resolved' | 'closed'
+  priority: 'low' | 'medium' | 'high' | 'urgent'
+  category: 'bug' | 'feature' | 'billing' | 'general' | 'technical'
   created_at: string
 }
 
@@ -228,7 +253,7 @@ export default function SuperAdminPage() {
   // Panel de administración de empresa
   const [selectedTenant, setSelectedTenant] = useState<TenantWithMetrics | null>(null)
   const [activeTab, setActiveTab] = useState<'events' | 'payments' | 'users' | 'invoices' | 'features'>('events')
-  const [activeMenu, setActiveMenu] = useState<'dashboard' | 'empresas' | 'auditoria'>('dashboard')
+  const [activeMenu, setActiveMenu] = useState<'dashboard' | 'empresas' | 'auditoria' | 'anuncios' | 'tickets'>('dashboard')
   const [detailsLoading, setDetailsLoading] = useState(false)
   const [tenantEvents, setTenantEvents] = useState<TenantEvent[]>([])
   const [tenantUsers, setTenantUsers] = useState<TenantUser[]>([])
@@ -242,6 +267,17 @@ export default function SuperAdminPage() {
   const [auditFilter, setAuditFilter] = useState({ action: '', tenant_id: '' })
   // Usage stats
   const [usageStats, setUsageStats] = useState<Record<string, Record<string, number>>>({})
+  // Comunicación (Anuncios y Tickets)
+  const [announcements, setAnnouncements] = useState<Announcement[]>([])
+  const [annLoading, setAnnLoading] = useState(false)
+  const [newAnnTitle, setNewAnnTitle] = useState('')
+  const [newAnnMessage, setNewAnnMessage] = useState('')
+  const [newAnnType, setNewAnnType] = useState<'info' | 'warning' | 'success' | 'error'>('info')
+  const [creatingAnn, setCreatingAnn] = useState(false)
+
+  const [tickets, setTickets] = useState<SupportTicket[]>([])
+  const [ticketsLoading, setTicketsLoading] = useState(false)
+  const [ticketStatusFilter, setTicketStatusFilter] = useState('')
 
   // Formulario de medio de pago por empresa
   const [pmName, setPmName] = useState('')
@@ -264,6 +300,10 @@ export default function SuperAdminPage() {
   useEffect(() => {
     if (activeMenu === 'auditoria') {
       loadAuditLogs()
+    } else if (activeMenu === 'anuncios') {
+      loadAnnouncements()
+    } else if (activeMenu === 'tickets') {
+      loadTickets()
     }
   }, [activeMenu])
 
@@ -314,6 +354,71 @@ export default function SuperAdminPage() {
       showToast('Error cargando auditoría: ' + res.error)
     }
     setAuditLoading(false)
+  }
+
+  async function loadAnnouncements() {
+    setAnnLoading(true)
+    const res = await getAnnouncementsAction()
+    if (res.success) {
+      setAnnouncements(res.data || [])
+    } else {
+      showToast('Error cargando anuncios: ' + res.error)
+    }
+    setAnnLoading(false)
+  }
+
+  async function handleCreateAnnouncement(e: React.FormEvent) {
+    e.preventDefault()
+    setCreatingAnn(true)
+    const res = await createAnnouncementAction({
+      title: newAnnTitle,
+      message: newAnnMessage,
+      type: newAnnType,
+    })
+    if (!res.success) {
+      showToast('Error al crear anuncio: ' + res.error)
+    } else {
+      showToast('Anuncio publicado exitosamente')
+      setNewAnnTitle('')
+      setNewAnnMessage('')
+      await loadAnnouncements()
+    }
+    setCreatingAnn(false)
+  }
+
+  async function handleDeleteAnnouncement(id: string) {
+    if (!confirm('¿Eliminar este anuncio?')) return
+    const res = await deleteAnnouncementAction(id)
+    if (!res.success) {
+      showToast('Error al eliminar: ' + res.error)
+    } else {
+      showToast('Anuncio eliminado')
+      await loadAnnouncements()
+    }
+  }
+
+  async function loadTickets() {
+    setTicketsLoading(true)
+    const res = await getTicketsAction({
+      status: ticketStatusFilter || undefined,
+      limit: 50,
+    })
+    if (res.success) {
+      setTickets(res.data || [])
+    } else {
+      showToast('Error cargando tickets: ' + res.error)
+    }
+    setTicketsLoading(false)
+  }
+
+  async function handleUpdateTicketStatus(id: string, newStatus: 'open' | 'in_progress' | 'resolved' | 'closed') {
+    const res = await updateTicketAction(id, { status: newStatus })
+    if (!res.success) {
+      showToast('Error actualizando ticket: ' + res.error)
+    } else {
+      showToast('Estado del ticket actualizado')
+      await loadTickets()
+    }
   }
 
   async function loadUsageStats() {
@@ -661,6 +766,8 @@ export default function SuperAdminPage() {
             { id: 'dashboard', label: 'Dashboard' },
             { id: 'empresas', label: 'Empresas' },
             { id: 'auditoria', label: 'Auditoría' },
+            { id: 'anuncios', label: 'Anuncios' },
+            { id: 'tickets', label: 'Tickets' },
           ].map((item) => (
             <button
               key={item.id}
@@ -829,6 +936,170 @@ export default function SuperAdminPage() {
                     </tbody>
                   </table>
                 </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeMenu === 'anuncios' && (
+          <div className="space-y-6">
+            <form onSubmit={handleCreateAnnouncement} className="glass-card p-5 space-y-4">
+              <h3 className="font-bold text-base flex items-center gap-2">
+                <Mail className="w-4 h-4 text-purple-400" /> Publicar Anuncio Global (In-App Banner)
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs text-gray-400 block mb-1">Título del anuncio</label>
+                  <input
+                    type="text"
+                    required
+                    value={newAnnTitle}
+                    onChange={(e) => setNewAnnTitle(e.target.value)}
+                    className="input text-xs w-full"
+                    placeholder="Ej. Mantenimiento programado"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-gray-400 block mb-1">Tipo de banner</label>
+                  <select
+                    value={newAnnType}
+                    onChange={(e) => setNewAnnType(e.target.value as any)}
+                    className="input text-xs w-full"
+                  >
+                    <option value="info">Información (Azul)</option>
+                    <option value="success">Éxito (Verde)</option>
+                    <option value="warning">Advertencia (Amarillo)</option>
+                    <option value="error">Crítico (Rojo)</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="text-xs text-gray-400 block mb-1">Mensaje</label>
+                <textarea
+                  required
+                  rows={3}
+                  value={newAnnMessage}
+                  onChange={(e) => setNewAnnMessage(e.target.value)}
+                  className="input text-xs w-full"
+                  placeholder="Detalles del aviso que verán los usuarios en su panel..."
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={creatingAnn}
+                className="btn-primary text-xs py-2.5 px-6 flex items-center gap-2"
+              >
+                {creatingAnn ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                Publicar Anuncio
+              </button>
+            </form>
+
+            <div className="space-y-3">
+              <h3 className="font-bold text-sm text-gray-300">Anuncios Activos / Historial</h3>
+              {annLoading ? (
+                <div className="py-12 flex justify-center">
+                  <Loader2 className="w-6 h-6 animate-spin text-purple-400" />
+                </div>
+              ) : announcements.length === 0 ? (
+                <div className="glass-card p-8 text-center text-gray-400 text-xs">
+                  No hay anuncios publicados.
+                </div>
+              ) : (
+                announcements.map((ann) => (
+                  <div key={ann.id} className="glass-card p-4 flex items-start justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          ann.type === 'error' ? 'bg-red-500/20 text-red-400' :
+                          ann.type === 'warning' ? 'bg-amber-500/20 text-amber-400' :
+                          ann.type === 'success' ? 'bg-emerald-500/20 text-emerald-400' :
+                          'bg-blue-500/20 text-blue-300'
+                        }`}>
+                          {ann.type}
+                        </span>
+                        <span className="font-bold text-sm">{ann.title}</span>
+                      </div>
+                      <p className="text-xs text-gray-300">{ann.message}</p>
+                      <p className="text-[10px] text-gray-500">Publicado: {new Date(ann.starts_at).toLocaleString()}</p>
+                    </div>
+                    <button
+                      onClick={() => handleDeleteAnnouncement(ann.id)}
+                      className="p-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs"
+                      title="Eliminar anuncio"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeMenu === 'tickets' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <select
+                  value={ticketStatusFilter}
+                  onChange={(e) => { setTicketStatusFilter(e.target.value); loadTickets(); }}
+                  className="input text-xs py-2"
+                >
+                  <option value="">Todos los estados</option>
+                  <option value="open">Abiertos</option>
+                  <option value="in_progress">En progreso</option>
+                  <option value="resolved">Resueltos</option>
+                  <option value="closed">Cerrados</option>
+                </select>
+                <button onClick={loadTickets} className="btn-outline text-xs py-2 px-3">
+                  Actualizar
+                </button>
+              </div>
+              <span className="text-xs text-gray-400">Total: {tickets.length} tickets</span>
+            </div>
+
+            {ticketsLoading ? (
+              <div className="py-12 flex justify-center">
+                <Loader2 className="w-6 h-6 animate-spin text-purple-400" />
+              </div>
+            ) : tickets.length === 0 ? (
+              <div className="glass-card p-8 text-center text-gray-400 text-xs">
+                No hay tickets de soporte registrados.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {tickets.map((t) => (
+                  <div key={t.id} className="glass-card p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-sm">{t.subject}</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          t.status === 'open' ? 'bg-amber-500/20 text-amber-400' :
+                          t.status === 'in_progress' ? 'bg-blue-500/20 text-blue-300' :
+                          'bg-emerald-500/20 text-emerald-400'
+                        }`}>
+                          {t.status}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/5 text-gray-300">
+                          Prioridad: {t.priority}
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-400">Categoría: <span className="text-purple-300">{t.category}</span> · Creado: {new Date(t.created_at).toLocaleString()}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={t.status}
+                        onChange={(e) => handleUpdateTicketStatus(t.id, e.target.value as any)}
+                        className="input text-xs py-1 px-2"
+                      >
+                        <option value="open">Abierto</option>
+                        <option value="in_progress">En progreso</option>
+                        <option value="resolved">Resuelto</option>
+                        <option value="closed">Cerrado</option>
+                      </select>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>

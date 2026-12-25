@@ -2360,3 +2360,163 @@ export async function getUsageStatsAction(tenantId?: string) {
 
   return { success: true, stats };
 }
+
+export async function createAnnouncementAction(data: {
+  title: string;
+  message: string;
+  type?: 'info' | 'warning' | 'success' | 'error';
+  targetTenantId?: string | null;
+  startsAt?: string;
+  endsAt?: string | null;
+  isActive?: boolean;
+}) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const { error } = await admin.from("global_announcements").insert([
+    {
+      title: data.title.trim(),
+      message: data.message.trim(),
+      type: data.type || 'info',
+      target_tenant_id: data.targetTenantId || null,
+      starts_at: data.startsAt || new Date().toISOString(),
+      ends_at: data.endsAt || null,
+      is_active: data.isActive ?? true,
+    },
+  ]);
+
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function updateAnnouncementAction(id: string, data: {
+  title?: string;
+  message?: string;
+  type?: 'info' | 'warning' | 'success' | 'error';
+  targetTenantId?: string | null;
+  startsAt?: string;
+  endsAt?: string | null;
+  isActive?: boolean;
+}) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const payload: any = {};
+  if (data.title !== undefined) payload.title = data.title.trim();
+  if (data.message !== undefined) payload.message = data.message.trim();
+  if (data.type !== undefined) payload.type = data.type;
+  if (data.targetTenantId !== undefined) payload.target_tenant_id = data.targetTenantId || null;
+  if (data.startsAt !== undefined) payload.starts_at = data.startsAt;
+  if (data.endsAt !== undefined) payload.ends_at = data.endsAt || null;
+  if (data.isActive !== undefined) payload.is_active = data.isActive;
+
+  const { error } = await admin.from("global_announcements").update(payload).eq("id", id);
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function deleteAnnouncementAction(id: string) {
+  await requireAdmin();
+  const admin = createAdminClient();
+  const { error } = await admin.from("global_announcements").delete().eq("id", id);
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function getAnnouncementsAction(activeOnly = false) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  let query = admin.from("global_announcements").select("*").order("created_at", { ascending: false });
+  if (activeOnly) {
+    const now = new Date().toISOString();
+    query = query.eq("is_active", true).lte("starts_at", now).or("ends_at.is.null,ends_at.gt." + now);
+  }
+
+  const { data, error } = await query;
+  if (error) return { success: false, error: error.message };
+  return { success: true, data: data || [] };
+}
+
+export async function createTicketAction(data: {
+  tenantId: string;
+  userId?: string | null;
+  subject: string;
+  message: string;
+  priority?: 'low' | 'medium' | 'high' | 'urgent';
+  category?: 'bug' | 'feature' | 'billing' | 'general' | 'technical';
+}) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const { error } = await admin.from("support_tickets").insert([
+    {
+      tenant_id: data.tenantId,
+      user_id: data.userId || null,
+      subject: data.subject.trim(),
+      message: data.message.trim(),
+      status: 'open',
+      priority: data.priority || 'medium',
+      category: data.category || 'general',
+    },
+  ]);
+
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function updateTicketAction(id: string, data: {
+  status?: 'open' | 'in_progress' | 'resolved' | 'closed';
+  priority?: 'low' | 'medium' | 'high' | 'urgent';
+  category?: 'bug' | 'feature' | 'billing' | 'general' | 'technical';
+}) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const payload: any = {};
+  if (data.status !== undefined) payload.status = data.status;
+  if (data.status === 'resolved' || data.status === 'closed') payload.resolved_at = new Date().toISOString();
+  if (data.priority !== undefined) payload.priority = data.priority;
+  if (data.category !== undefined) payload.category = data.category;
+  payload.updated_at = new Date().toISOString();
+
+  const { error } = await admin.from("support_tickets").update(payload).eq("id", id);
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function deleteTicketAction(id: string) {
+  await requireAdmin();
+  const admin = createAdminClient();
+  const { error } = await admin.from("support_tickets").delete().eq("id", id);
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function getTicketsAction(filters?: {
+  tenant_id?: string;
+  status?: string;
+  category?: string;
+  limit?: number;
+  offset?: number;
+}) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  let query = admin
+    .from("support_tickets")
+    .select("*", { count: "exact" })
+    .order("created_at", { ascending: false });
+
+  if (filters?.tenant_id) query = query.eq("tenant_id", filters.tenant_id);
+  if (filters?.status) query = query.eq("status", filters.status);
+  if (filters?.category) query = query.eq("category", filters.category);
+  if (filters?.limit) query = query.limit(filters.limit);
+  if (filters?.offset) {
+    query = query.range(filters.offset, filters.offset + (filters.limit || 50) - 1);
+  }
+
+  const { data, error, count } = await query;
+  if (error) return { success: false, error: error.message };
+  return { success: true, data: data || [], count: count || 0 };
+}
