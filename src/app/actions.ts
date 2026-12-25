@@ -1399,13 +1399,15 @@ export async function getUsersAction() {
 
   const profileMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
 
-  const merged = (users?.users ?? []).map((u: any) => ({
-    id: u.id,
-    email: u.email,
-    created_at: u.created_at,
-    name: profileMap.get(u.id)?.name ?? u.user_metadata?.name ?? "",
-    role: profileMap.get(u.id)?.role ?? "customer",
-  }));
+  const merged = (users?.users ?? [])
+    .filter((u: any) => profileMap.get(u.id)?.role !== "super_admin")
+    .map((u: any) => ({
+      id: u.id,
+      email: u.email,
+      created_at: u.created_at,
+      name: profileMap.get(u.id)?.name ?? u.user_metadata?.name ?? "",
+      role: profileMap.get(u.id)?.role ?? "customer",
+    }));
 
   return { success: true, users: merged };
 }
