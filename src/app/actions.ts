@@ -628,6 +628,7 @@ export async function deleteOrderAction(orderId: string) {
 
 export async function redeemTicketAction(rawTicketCode: string, expectedFunctionId?: string) {
   await requireAdmin();
+  const user = await requireAuth();
   const supabase = await createClient();
 
   if (!rawTicketCode) {
