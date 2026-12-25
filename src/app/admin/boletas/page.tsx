@@ -126,7 +126,7 @@ export default function AdminBoletasPage() {
 
   async function handleRegenerate(orderId: string) {
     const res = await regenerateTicketsAction(orderId);
-    setToast(res.message);
+    setToast(res.message ?? null);
     setTimeout(() => setToast(null), 3000);
     if (res.success) loadOrders();
   }

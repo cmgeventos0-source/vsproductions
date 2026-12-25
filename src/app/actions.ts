@@ -59,6 +59,20 @@ async function getTicketTenantId(ticketId: string): Promise<string | null> {
   return data?.tenant_id ?? null;
 }
 
+async function getFunctionTenantId(functionId: string): Promise<string | null> {
+  const admin = createAdminClient();
+  const { data: fn } = await admin.from("event_functions").select("event_id").eq("id", functionId).maybeSingle();
+  if (!fn?.event_id) return null;
+  return getEventTenantId(fn.event_id);
+}
+
+async function getZoneTenantId(zoneId: string): Promise<string | null> {
+  const admin = createAdminClient();
+  const { data: z } = await admin.from("zones").select("function_id").eq("id", zoneId).maybeSingle();
+  if (!z?.function_id) return null;
+  return getFunctionTenantId(z.function_id);
+}
+
 async function assertUserAccess(userId: string): Promise<boolean> {
   const user = await requireAuth();
   if (user.role === "super_admin") return true;
@@ -467,6 +481,7 @@ export async function approveOrderAction(orderId: string) {
 }
 
 export async function rejectOrderAction(orderId: string) {
+  if (!(await assertTenantAccess(await getOrderTenantId(orderId)))) return { success: false, error: "Acceso denegado" };
   await requireAdmin();
   const supabase = await createClient();
   const { error } = await supabase.from("orders")
@@ -490,6 +505,7 @@ export async function rejectOrderAction(orderId: string) {
 }
 
 export async function cancelSaleAction(orderId: string) {
+  if (!(await assertTenantAccess(await getOrderTenantId(orderId)))) return { success: false, error: "Acceso denegado" };
   await requireAdmin();
   const supabase = await createClient();
 
@@ -956,7 +972,7 @@ export async function getAppConfig(key: string) {
 }
 
 export async function getMercadoPagoConfigAction() {
-  await requireAdmin();
+  await requireSuperAdmin();
   try {
     const supabase = createAdminClient();
     const { data } = await supabase
@@ -982,7 +998,7 @@ export async function getMercadoPagoConfigAction() {
 }
 
 export async function saveMercadoPagoConfigAction(config: MercadoPagoConfig) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const validation = validateMercadoPagoConfig(config);
   if (!validation.valid) {
     return { success: false, errors: validation.errors };
@@ -1148,6 +1164,7 @@ export async function addZoneAction(
   promoSinglePrice?: number | null,
   promoEndAt?: string | null
 ) {
+  if (!(await assertTenantAccess(await getFunctionTenantId(functionId)))) return { success: false, error: "Acceso denegado" };
   await requireAdmin();
   const supabase = createAdminClient();
 
@@ -1248,6 +1265,7 @@ export async function updateZoneAction(
     promo_end_at?: string | null;
   }
 ) {
+  if (!(await assertTenantAccess(await getZoneTenantId(zoneId)))) return { success: false, error: "Acceso denegado" };
   await requireAdmin();
   const supabase = createAdminClient();
 
@@ -1301,6 +1319,7 @@ export async function updateZoneAction(
 }
 
 export async function deleteZoneAction(zoneId: string) {
+  if (!(await assertTenantAccess(await getZoneTenantId(zoneId)))) return { success: false, error: "Acceso denegado" };
   await requireAdmin();
   const supabase = createAdminClient();
 
@@ -1352,6 +1371,7 @@ export async function deleteZoneAction(zoneId: string) {
 
 
 export async function generateSeatsAction(zoneId: string, rows: number, seatsPerRow: number) {
+  if (!(await assertTenantAccess(await getZoneTenantId(zoneId)))) return { success: false, error: "Acceso denegado" };
   await requireAdmin();
   const supabase = await createClient();
 
@@ -1383,6 +1403,7 @@ export async function generateSeatsAction(zoneId: string, rows: number, seatsPer
 }
 
 export async function updateEventStatusAction(eventId: string, status: string) {
+  if (!(await assertTenantAccess(await getEventTenantId(eventId)))) return { success: false, error: "Acceso denegado" };
   await requireAdmin();
   const supabase = await createClient();
   const { error } = await supabase
@@ -1696,6 +1717,7 @@ export async function uploadImageAction(file: File) {
 }
 
 export async function regenerateTicketsAction(orderId: string) {
+  if (!(await assertTenantAccess(await getOrderTenantId(orderId)))) return { success: false, error: "Acceso denegado" };
   await requireAdmin();
   const supabase = await createClient();
   const { count } = await supabase
@@ -1770,12 +1792,18 @@ export async function getTicketsByDocumentAction(query: string) {
     return { success: false, error: "Ingresa un número de cédula o correo válido." };
   }
 
+  const user = await requireAuth();
   const admin = createAdminClient();
 
   const isEmail = cleanQuery.includes("@");
   let orderQuery = admin
     .from("orders")
     .select("id, customer_name, customer_id_number, email, status, created_at, total, payment_method");
+
+  if (user.role !== "super_admin") {
+    if (!user.tenant_id) return { success: true, tickets: [], orders: [] };
+    orderQuery = orderQuery.eq("tenant_id", user.tenant_id);
+  }
 
   if (isEmail) {
     orderQuery = orderQuery.ilike("email", cleanQuery);
@@ -1817,6 +1845,7 @@ export async function getTicketsByDocumentAction(query: string) {
 }
 
 export async function resendTicketsEmailAction(orderId: string) {
+  if (!(await assertTenantAccess(await getOrderTenantId(orderId)))) return { success: false, error: "Acceso denegado" };
   await requireAdmin();
   const supabase = createAdminClient();
 
@@ -1914,6 +1943,7 @@ export async function resendTicketsEmailAction(orderId: string) {
 }
 
 export async function resetEventAction(eventId: string) {
+  if (!(await assertTenantAccess(await getEventTenantId(eventId)))) return { success: false, error: "Acceso denegado" };
   await requireAdmin();
   const supabase = createAdminClient();
 
