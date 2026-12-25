@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireAuth, requireAdmin } from "@/lib/auth-guards";
+import { requireAuth, requireAdmin, requireSuperAdmin } from "@/lib/auth-guards";
 import { redirect } from "next/navigation";
 import { generateSecureTicketCode } from "@/lib/ticket-utils";
 import { getZonePricing, getZoneMinorPrice, getZonePackagePromo } from "@/lib/pricing";
@@ -10,8 +10,72 @@ import { EmailService } from "@/lib/services/emailService";
 import { getMercadoPagoConfig, saveMercadoPagoConfig, validateMercadoPagoConfig, MercadoPagoConfig } from "@/config/mercadopago.config";
 import { cookies } from "next/headers";
 
+// ============================================================================
+// AISLAMIENTO MULTITENANT: helpers de autorización
+// ============================================================================
+
+/**
+ * Verifica que el usuario actual puede operar sobre el tenant indicado.
+ * Super Admin siempre puede; cualquier otro rol solo sobre su propio tenant.
+ */
+async function assertTenantAccess(tenantId: string | null | undefined): Promise<boolean> {
+  const user = await requireAuth();
+  if (user.role === "super_admin") return true;
+  if (!tenantId || !user.tenant_id) return false;
+  return user.tenant_id === tenantId;
+}
+
+/**
+ * Verifica que el usuario actual puede gestionar al usuario indicado
+ * (mismo tenant, o Super Admin).
+ */
+async function getOrderTenantId(orderId: string): Promise<string | null> {
+  const admin = createAdminClient();
+  const { data } = await admin.from("orders").select("tenant_id").eq("id", orderId).maybeSingle();
+  return data?.tenant_id ?? null;
+}
+
+async function getEventTenantId(eventId: string): Promise<string | null> {
+  const admin = createAdminClient();
+  const { data } = await admin.from("events").select("tenant_id").eq("id", eventId).maybeSingle();
+  return data?.tenant_id ?? null;
+}
+
+async function getInvoiceTenantId(invoiceId: string): Promise<string | null> {
+  const admin = createAdminClient();
+  const { data } = await admin.from("invoices").select("tenant_id").eq("id", invoiceId).maybeSingle();
+  return data?.tenant_id ?? null;
+}
+
+async function getPaymentMethodTenantId(methodId: string): Promise<string | null> {
+  const admin = createAdminClient();
+  const { data } = await admin.from("payment_methods").select("tenant_id").eq("id", methodId).maybeSingle();
+  return data?.tenant_id ?? null;
+}
+
+async function getTicketTenantId(ticketId: string): Promise<string | null> {
+  const admin = createAdminClient();
+  const { data } = await admin.from("support_tickets").select("tenant_id").eq("id", ticketId).maybeSingle();
+  return data?.tenant_id ?? null;
+}
+
+async function assertUserAccess(userId: string): Promise<boolean> {
+  const user = await requireAuth();
+  if (user.role === "super_admin") return true;
+
+  const admin = createAdminClient();
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("tenant_id")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (!profile || !user.tenant_id || profile.tenant_id !== user.tenant_id) return false;
+  return true;
+}
+
 export async function startImpersonationAction(tenantId: string) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const cookieStore = await cookies();
   cookieStore.set("impersonated_tenant_id", tenantId, {
     httpOnly: true,
@@ -350,7 +414,7 @@ export async function createOrder(formData: FormData) {
 }
 
 export async function approveOrderAction(orderId: string) {
-  await requireAdmin();
+  if (!(await assertTenantAccess(await getOrderTenantId(orderId)))) return { success: false, error: "Acceso denegado" };
   const supabase = createAdminClient();
 
   const { error } = await supabase.from("orders")
@@ -492,7 +556,7 @@ export async function cancelSaleAction(orderId: string) {
 }
 
 export async function deleteOrderAction(orderId: string) {
-  await requireAdmin();
+  if (!(await assertTenantAccess(await getOrderTenantId(orderId)))) return { success: false, error: "Acceso denegado" };
   const supabase = createAdminClient();
 
   const { data: order } = await supabase
@@ -1330,7 +1394,7 @@ export async function updateEventStatusAction(eventId: string, status: string) {
 }
 
 export async function deleteEventAction(eventId: string) {
-  await requireAdmin();
+  if (!(await assertTenantAccess(await getEventTenantId(eventId)))) return { success: false, error: "Acceso denegado" };
   const admin = createAdminClient();
 
   // 1) Obtener las funciones de este evento (las zonas/sillas se borran en cascade)
@@ -1399,8 +1463,18 @@ export async function getUsersAction() {
 
   const profileMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
 
+  // AISLAMIENTO: un admin normal solo ve usuarios de su propio tenant
+  const actor = await requireAuth();
+  const isSuper = actor.role === "super_admin";
+  const visibleIds = new Set(
+    (profiles ?? [])
+      .filter((p: any) => isSuper || p.tenant_id === actor.tenant_id)
+      .map((p: any) => p.id)
+  );
+
   const merged = (users?.users ?? [])
     .filter((u: any) => profileMap.get(u.id)?.role !== "super_admin")
+    .filter((u: any) => visibleIds.has(u.id))
     .map((u: any) => ({
       id: u.id,
       email: u.email,
@@ -1413,7 +1487,7 @@ export async function getUsersAction() {
 }
 
 export async function updateUserRoleAction(userId: string, role: string) {
-  await requireAdmin();
+  if (!(await assertUserAccess(userId))) return { success: false, error: "Acceso denegado: no puedes modificar usuarios de otra empresa" };
   const admin = createAdminClient();
   const { error } = await admin
     .from("profiles")
@@ -1469,7 +1543,7 @@ export async function createUserAction(data: {
 }
 
 export async function deleteUserAction(userId: string) {
-  await requireAdmin();
+  if (!(await assertUserAccess(userId))) return { success: false, error: "Acceso denegado: no puedes eliminar usuarios de otra empresa" };
   const admin = createAdminClient();
 
   // Desvincular ordenes del usuario antes de eliminar
@@ -1494,7 +1568,7 @@ export async function updateUserProfileAction(userId: string, data: {
   role?: string;
   tenant_id?: string | null;
 }) {
-  await requireAdmin();
+  if (!(await assertUserAccess(userId))) return { success: false, error: "Acceso denegado: no puedes modificar usuarios de otra empresa" };
   const admin = createAdminClient();
 
   // Verificar si el email ya está en uso por otro usuario
@@ -1551,7 +1625,7 @@ export async function updateUserProfileAction(userId: string, data: {
 }
 
 export async function resetUserPasswordAction(userId: string, newPassword: string) {
-  await requireAdmin();
+  if (!(await assertUserAccess(userId))) return { success: false, error: "Acceso denegado: no puedes restablecer la contraseña de usuarios de otra empresa" };
   const admin = createAdminClient();
 
   const { error } = await admin.auth.admin.updateUserById(userId, {
@@ -1913,7 +1987,7 @@ export async function resetEventAction(eventId: string) {
 // ============================================================================
 
 export async function getSuperAdminDashboardAction() {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
 
   const [
@@ -1984,7 +2058,7 @@ export async function createTenantAction(data: {
   adminPassword?: string;
   adminName?: string;
 }) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
   const cleanSlug = (data.slug || data.name)
     .toLowerCase()
@@ -2071,7 +2145,7 @@ export async function updateTenantAction(
     support_phone?: string;
   }
 ) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
   const cleanSlug = data.slug
     .toLowerCase()
@@ -2100,7 +2174,7 @@ export async function updateTenantAction(
 }
 
 export async function toggleTenantStatusAction(id: string, isActive: boolean) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
 
   const { error } = await admin
@@ -2113,7 +2187,7 @@ export async function toggleTenantStatusAction(id: string, isActive: boolean) {
 }
 
 export async function deleteTenantAction(id: string) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
 
   const { error } = await admin.from("tenants").delete().eq("id", id);
@@ -2122,7 +2196,7 @@ export async function deleteTenantAction(id: string) {
 }
 
 export async function getTenantDetailsAction(tenantId: string) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
 
   const [
@@ -2172,7 +2246,7 @@ export async function getTenantDetailsAction(tenantId: string) {
 }
 
 export async function toggleEventStatusFromSuperAdminAction(eventId: string, isActive: boolean) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
 
   const { error } = await admin
@@ -2185,7 +2259,7 @@ export async function toggleEventStatusFromSuperAdminAction(eventId: string, isA
 }
 
 export async function deleteEventFromSuperAdminAction(eventId: string) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
 
   const { error } = await admin.from("events").delete().eq("id", eventId);
@@ -2205,7 +2279,7 @@ export async function saveTenantPaymentMethodAction(
     is_active?: boolean;
   }
 ) {
-  await requireAdmin();
+  if (!(await assertTenantAccess(tenantId))) return { success: false, error: "Acceso denegado" };
   const admin = createAdminClient();
 
   const payload = {
@@ -2233,7 +2307,7 @@ export async function saveTenantPaymentMethodAction(
 }
 
 export async function deleteTenantPaymentMethodAction(methodId: string) {
-  await requireAdmin();
+  if (!(await assertTenantAccess(await getPaymentMethodTenantId(methodId)))) return { success: false, error: "Acceso denegado" };
   const admin = createAdminClient();
 
   const { error } = await admin.from("payment_methods").delete().eq("id", methodId);
@@ -2247,7 +2321,7 @@ export async function createTenantInvoiceAction(data: {
   description: string;
   dueDate?: string;
 }) {
-  await requireAdmin();
+  if (!(await assertTenantAccess(data.tenantId))) return { success: false, error: "Acceso denegado" };
   const admin = createAdminClient();
 
   const { error } = await admin.from("invoices").insert([
@@ -2265,7 +2339,7 @@ export async function createTenantInvoiceAction(data: {
 }
 
 export async function markInvoicePaidAction(invoiceId: string) {
-  await requireAdmin();
+  if (!(await assertTenantAccess(await getInvoiceTenantId(invoiceId)))) return { success: false, error: "Acceso denegado" };
   const admin = createAdminClient();
 
   const { error } = await admin
@@ -2278,7 +2352,7 @@ export async function markInvoicePaidAction(invoiceId: string) {
 }
 
 export async function deleteInvoiceAction(invoiceId: string) {
-  await requireAdmin();
+  if (!(await assertTenantAccess(await getInvoiceTenantId(invoiceId)))) return { success: false, error: "Acceso denegado" };
   const admin = createAdminClient();
 
   const { error } = await admin.from("invoices").delete().eq("id", invoiceId);
@@ -2306,7 +2380,7 @@ export async function checkFeatureAction(tenantId: string, featureName: string) 
 }
 
 export async function setFeatureFlagAction(tenantId: string, featureName: string, isEnabled: boolean) {
-  await requireAdmin();
+  if (!(await assertTenantAccess(tenantId))) return { success: false, error: "Acceso denegado" };
   const admin = createAdminClient();
   const { error } = await admin.from("feature_flags").upsert(
     { tenant_id: tenantId, feature_name: featureName, is_enabled: isEnabled },
@@ -2323,7 +2397,7 @@ export async function getAuditLogsAction(filters?: {
   limit?: number;
   offset?: number;
 }) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
 
   let query = admin
@@ -2354,7 +2428,7 @@ export async function getAuditLogsAction(filters?: {
 }
 
 export async function getUsageStatsAction(tenantId?: string) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
 
   let query = admin
@@ -2392,7 +2466,7 @@ export async function createAnnouncementAction(data: {
   endsAt?: string | null;
   isActive?: boolean;
 }) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
 
   const { error } = await admin.from("global_announcements").insert([
@@ -2420,7 +2494,7 @@ export async function updateAnnouncementAction(id: string, data: {
   endsAt?: string | null;
   isActive?: boolean;
 }) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
 
   const payload: any = {};
@@ -2438,7 +2512,7 @@ export async function updateAnnouncementAction(id: string, data: {
 }
 
 export async function deleteAnnouncementAction(id: string) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
   const { error } = await admin.from("global_announcements").delete().eq("id", id);
   if (error) return { success: false, error: error.message };
@@ -2468,7 +2542,7 @@ export async function createTicketAction(data: {
   priority?: 'low' | 'medium' | 'high' | 'urgent';
   category?: 'bug' | 'feature' | 'billing' | 'general' | 'technical';
 }) {
-  await requireAdmin();
+  if (!(await assertTenantAccess(data.tenantId))) return { success: false, error: "Acceso denegado" };
   const admin = createAdminClient();
 
   const { error } = await admin.from("support_tickets").insert([
@@ -2492,7 +2566,7 @@ export async function updateTicketAction(id: string, data: {
   priority?: 'low' | 'medium' | 'high' | 'urgent';
   category?: 'bug' | 'feature' | 'billing' | 'general' | 'technical';
 }) {
-  await requireAdmin();
+  if (!(await assertTenantAccess(await getTicketTenantId(id)))) return { success: false, error: "Acceso denegado" };
   const admin = createAdminClient();
 
   const payload: any = {};
@@ -2508,8 +2582,9 @@ export async function updateTicketAction(id: string, data: {
 }
 
 export async function deleteTicketAction(id: string) {
-  await requireAdmin();
+  if (!(await assertTenantAccess(await getTicketTenantId(id)))) return { success: false, error: "Acceso denegado" };
   const admin = createAdminClient();
+
   const { error } = await admin.from("support_tickets").delete().eq("id", id);
   if (error) return { success: false, error: error.message };
   return { success: true };
@@ -2525,10 +2600,15 @@ export async function getTicketsAction(filters?: {
   await requireAdmin();
   const admin = createAdminClient();
 
+  const actor = await requireAuth();
   let query = admin
     .from("support_tickets")
     .select("*", { count: "exact" })
     .order("created_at", { ascending: false });
+
+  if (actor.role !== "super_admin" && actor.tenant_id) {
+    query = query.eq("tenant_id", actor.tenant_id);
+  }
 
   if (filters?.tenant_id) query = query.eq("tenant_id", filters.tenant_id);
   if (filters?.status) query = query.eq("status", filters.status);
@@ -2643,12 +2723,12 @@ export async function runDunningCheckCore(graceDays = 7) {
 }
 
 export async function runDunningCheckAction(graceDays = 7) {
-  await requireAdmin();
+  await requireSuperAdmin();
   return runDunningCheckCore(graceDays);
 }
 
 export async function getDunningOverviewAction() {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
 
   const [
@@ -2688,7 +2768,7 @@ export async function getDunningOverviewAction() {
 }
 
 export async function reactivateTenantAction(tenantId: string) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
 
   const { error } = await admin

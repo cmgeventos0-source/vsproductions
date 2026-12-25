@@ -61,6 +61,20 @@ export async function requireAdmin(): Promise<AuthenticatedUser> {
 }
 
 /**
+ * Valida que el usuario actual tenga rol de super_admin.
+ * Lanza un error si no está autenticado o no es super admin.
+ */
+export async function requireSuperAdmin(): Promise<AuthenticatedUser> {
+  const user = await requireAuth();
+
+  if (user.role !== "super_admin") {
+    throw new Error("Acceso denegado: se requiere rol de Super Admin.");
+  }
+
+  return user;
+}
+
+/**
  * Valida que una petición HTTP a una tarea cron tenga el secret correcto en el header Authorization.
  */
 export function requireCronSecret(req: { headers: { get(name: string): string | null } }): boolean {
