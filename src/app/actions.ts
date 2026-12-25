@@ -2254,3 +2254,40 @@ export async function setFeatureFlagAction(tenantId: string, featureName: string
   if (error) return { success: false, error: error.message };
   return { success: true };
 }
+
+export async function getAuditLogsAction(filters?: {
+  tenant_id?: string;
+  action?: string;
+  user_id?: string;
+  limit?: number;
+  offset?: number;
+}) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  let query = admin
+    .from("audit_logs")
+    .select("*", { count: "exact" })
+    .order("created_at", { ascending: false });
+
+  if (filters?.tenant_id) {
+    query = query.eq("tenant_id", filters.tenant_id);
+  }
+  if (filters?.action) {
+    query = query.ilike("action", `%${filters.action}%`);
+  }
+  if (filters?.user_id) {
+    query = query.eq("user_id", filters.user_id);
+  }
+  if (filters?.limit) {
+    query = query.limit(filters.limit);
+  }
+  if (filters?.offset) {
+    query = query.range(filters.offset, filters.offset + (filters.limit || 50) - 1);
+  }
+
+  const { data, error, count } = await query;
+
+  if (error) return { success: false, error: error.message };
+  return { success: true, data: data || [], count: count || 0 };
+}

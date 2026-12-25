@@ -47,6 +47,7 @@ import {
   markInvoicePaidAction,
   deleteInvoiceAction,
   setFeatureFlagAction,
+  getAuditLogsAction,
 } from '../actions'
 
 export const dynamic = 'force-dynamic'
@@ -121,6 +122,18 @@ type FeatureFlag = {
   id: string
   feature_name: string
   is_enabled: boolean
+}
+
+type AuditLog = {
+  id: string
+  tenant_id?: string | null
+  user_id?: string | null
+  action: string
+  table_name?: string | null
+  record_id?: string | null
+  old_data?: any
+  new_data?: any
+  created_at: string
 }
 
 const PLANS = [
@@ -221,6 +234,11 @@ export default function SuperAdminPage() {
   const [tenantPaymentMethods, setTenantPaymentMethods] = useState<TenantPaymentMethod[]>([])
   const [tenantInvoices, setTenantInvoices] = useState<TenantInvoice[]>([])
   const [tenantFeatureFlags, setTenantFeatureFlags] = useState<FeatureFlag[]>([])
+  // Auditoría
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([])
+  const [auditLoading, setAuditLoading] = useState(false)
+  const [auditCount, setAuditCount] = useState(0)
+  const [auditFilter, setAuditFilter] = useState({ action: '', tenant_id: '' })
 
   // Formulario de medio de pago por empresa
   const [pmName, setPmName] = useState('')
@@ -239,6 +257,11 @@ export default function SuperAdminPage() {
   useEffect(() => {
     loadDashboard()
   }, [])
+  useEffect(() => {
+    if (activeMenu === 'auditoria') {
+      loadAuditLogs()
+    }
+  }, [activeMenu])
 
   function showToast(msg: string) {
     setToast(msg)
@@ -271,6 +294,22 @@ export default function SuperAdminPage() {
       showToast('Error cargando detalles: ' + res.error)
     }
     setDetailsLoading(false)
+  }
+
+  async function loadAuditLogs() {
+    setAuditLoading(true)
+    const res = await getAuditLogsAction({
+      action: auditFilter.action || undefined,
+      tenant_id: auditFilter.tenant_id || undefined,
+      limit: 50,
+    })
+    if (res.success) {
+      setAuditLogs(res.data || [])
+      setAuditCount(res.count || 0)
+    } else {
+      showToast('Error cargando auditoría: ' + res.error)
+    }
+    setAuditLoading(false)
   }
 
   async function openTenantManager(tenant: TenantWithMetrics) {
@@ -698,10 +737,87 @@ export default function SuperAdminPage() {
 
         {/* Auditoría */}
         {activeMenu === 'auditoria' && (
-          <div className="glass-card p-8 text-center">
-            <ShieldAlert className="w-8 h-8 mx-auto mb-4 text-purple-400" />
-            <h2 className="text-2xl font-black mb-4">Auditoría</h2>
-            <p className="text-gray-400 text-lg">Vista de auditoría próxima</p>
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                type="text"
+                placeholder="Filtrar por acción..."
+                value={auditFilter.action}
+                onChange={(e) => setAuditFilter((f) => ({ ...f, action: e.target.value }))}
+                className="input text-xs py-2 w-48"
+              />
+              <select
+                value={auditFilter.tenant_id}
+                onChange={(e) => setAuditFilter((f) => ({ ...f, tenant_id: e.target.value }))}
+                className="input text-xs py-2"
+              >
+                <option value="">Todos los tenants</option>
+                {tenants.map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
+              </select>
+              <button
+                onClick={loadAuditLogs}
+                className="btn-primary text-xs py-2 px-4"
+              >
+                Buscar
+              </button>
+              <span className="text-xs text-gray-400 ml-auto">
+                {auditCount} registros
+              </span>
+            </div>
+
+            {auditLoading ? (
+              <div className="py-12 flex justify-center">
+                <Loader2 className="w-6 h-6 animate-spin text-purple-400" />
+              </div>
+            ) : auditLogs.length === 0 ? (
+              <div className="glass-card p-8 text-center">
+                <ShieldAlert className="w-8 h-8 mx-auto mb-4 text-purple-400" />
+                <p className="text-gray-400">No hay registros de auditoría.</p>
+              </div>
+            ) : (
+              <div className="glass-card overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-white/10 text-xs text-gray-400">
+                        <th className="text-left p-3">Fecha</th>
+                        <th className="text-left p-3">Acción</th>
+                        <th className="text-left p-3">Tabla</th>
+                        <th className="text-left p-3">Registro</th>
+                        <th className="text-left p-3">Usuario</th>
+                        <th className="text-left p-3">Tenant</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {auditLogs.map((log) => (
+                        <tr key={log.id} className="border-b border-white/5 hover:bg-white/[0.02]">
+                          <td className="p-3 text-xs text-gray-400 whitespace-nowrap">
+                            {new Date(log.created_at).toLocaleString()}
+                          </td>
+                          <td className="p-3">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/20 text-purple-300">
+                              {log.action}
+                            </span>
+                          </td>
+                          <td className="p-3 text-xs text-gray-300">{log.table_name || '—'}</td>
+                          <td className="p-3 text-xs text-gray-400 font-mono truncate max-w-[120px]">
+                            {log.record_id || '—'}
+                          </td>
+                          <td className="p-3 text-xs text-gray-400 font-mono truncate max-w-[120px]">
+                            {log.user_id || '—'}
+                          </td>
+                          <td className="p-3 text-xs text-gray-400 font-mono truncate max-w-[120px]">
+                            {log.tenant_id || '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
