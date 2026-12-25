@@ -17,7 +17,7 @@ export default async function Header() {
         .select("role")
         .eq("id", user.id)
         .maybeSingle();
-      isAdmin = profile?.role === "admin";
+      isAdmin = profile?.role === "admin" || profile?.role === "super_admin";
     }
   } catch (err: any) {
     if (err?.digest === "DYNAMIC_SERVER_USAGE" || err?.message?.includes("Dynamic server usage")) {

@@ -73,7 +73,7 @@ export async function middleware(request: NextRequest) {
         .eq("id", userId)
         .maybeSingle();
 
-      if (!profile || profile.role !== "admin") {
+      if (!profile || (profile.role !== "admin" && profile.role !== "super_admin")) {
         return NextResponse.redirect(new URL("/acceso-denegado", request.url));
       }
     }
