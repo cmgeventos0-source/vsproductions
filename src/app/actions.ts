@@ -2520,3 +2520,173 @@ export async function getTicketsAction(filters?: {
   if (error) return { success: false, error: error.message };
   return { success: true, data: data || [], count: count || 0 };
 }
+
+// ============================================================================
+// FASE 6: DUNNING (COBROS VENCIDOS Y SUSPENSIÓN AUTOMÁTICA)
+// ============================================================================
+
+export async function runDunningCheckCore(graceDays = 7) {
+  const admin = createAdminClient();
+  const now = new Date();
+  const nowIso = now.toISOString();
+
+  // 1. Buscar facturas pendientes cuya fecha de vencimiento ya pasó
+  const { data: overdueInvoices, error: invErr } = await admin
+    .from("tenant_invoices")
+    .select("id, tenant_id, amount, description, due_date, status")
+    .eq("status", "pending")
+    .lt("due_date", nowIso);
+
+  if (invErr) {
+    return { success: false, error: invErr.message };
+  }
+
+  let markedOverdue = 0;
+  let graceStarted = 0;
+  let suspendedCount = 0;
+
+  for (const inv of overdueInvoices || []) {
+    await admin
+      .from("tenant_invoices")
+      .update({ status: "overdue" })
+      .eq("id", inv.id);
+    markedOverdue++;
+
+    await admin.from("dunning_logs").insert({
+      tenant_id: inv.tenant_id,
+      invoice_id: inv.id,
+      action: "invoice_overdue",
+      details: `Factura vencida por $${inv.amount}: ${inv.description}`,
+    });
+
+    const { data: tenant } = await admin
+      .from("tenants")
+      .select("id, name, dunning_status, grace_period_until, subscription_status, is_active")
+      .eq("id", inv.tenant_id)
+      .single();
+
+    if (tenant && tenant.dunning_status === "none") {
+      const graceEnd = new Date(now.getTime() + graceDays * 24 * 60 * 60 * 1000).toISOString();
+      await admin
+        .from("tenants")
+        .update({
+          dunning_status: "grace_period",
+          grace_period_until: graceEnd,
+          subscription_status: "past_due",
+        })
+        .eq("id", tenant.id);
+
+      await admin.from("dunning_logs").insert({
+        tenant_id: tenant.id,
+        invoice_id: inv.id,
+        action: "grace_period_started",
+        details: `Período de gracia de ${graceDays} días iniciado hasta ${graceEnd}`,
+      });
+      graceStarted++;
+    }
+  }
+
+  // 2. Suspender tenants cuyo período de gracia expiró
+  const { data: expiredTenants } = await admin
+    .from("tenants")
+    .select("id, name")
+    .eq("dunning_status", "grace_period")
+    .lt("grace_period_until", nowIso);
+
+  for (const t of expiredTenants || []) {
+    await admin
+      .from("tenants")
+      .update({
+        dunning_status: "suspended",
+        subscription_status: "suspended",
+        is_active: false,
+        suspended_reason: "Suspensión automática por factura vencida",
+      })
+      .eq("id", t.id);
+
+    await admin.from("dunning_logs").insert({
+      tenant_id: t.id,
+      action: "tenant_suspended",
+      details: `Empresa ${t.name} suspendida automáticamente tras vencer período de gracia.`,
+    });
+    suspendedCount++;
+  }
+
+  return {
+    success: true,
+    markedOverdue,
+    graceStarted,
+    suspendedCount,
+  };
+}
+
+export async function runDunningCheckAction(graceDays = 7) {
+  await requireAdmin();
+  return runDunningCheckCore(graceDays);
+}
+
+export async function getDunningOverviewAction() {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const [
+    { data: overdueInvoices, error: invErr },
+    { data: atRiskTenants, error: tenErr },
+    { data: logs, error: logErr },
+  ] = await Promise.all([
+    admin
+      .from("tenant_invoices")
+      .select("*, tenant:tenants(name, slug)")
+      .in("status", ["pending", "overdue"])
+      .order("due_date", { ascending: true }),
+    admin
+      .from("tenants")
+      .select("id, name, slug, plan, subscription_status, dunning_status, grace_period_until, suspended_reason, is_active")
+      .neq("dunning_status", "none"),
+    admin
+      .from("dunning_logs")
+      .select("*, tenant:tenants(name)")
+      .order("created_at", { ascending: false })
+      .limit(50),
+  ]);
+
+  if (invErr || tenErr || logErr) {
+    return {
+      success: false,
+      error: invErr?.message || tenErr?.message || logErr?.message,
+    };
+  }
+
+  return {
+    success: true,
+    overdueInvoices: overdueInvoices || [],
+    atRiskTenants: atRiskTenants || [],
+    logs: logs || [],
+  };
+}
+
+export async function reactivateTenantAction(tenantId: string) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const { error } = await admin
+    .from("tenants")
+    .update({
+      dunning_status: "none",
+      grace_period_until: null,
+      suspended_reason: null,
+      subscription_status: "active",
+      is_active: true,
+    })
+    .eq("id", tenantId);
+
+  if (error) return { success: false, error: error.message };
+
+  await admin.from("dunning_logs").insert({
+    tenant_id: tenantId,
+    action: "tenant_reactivated",
+    details: "Empresa reactivada manualmente por Super Admin.",
+  });
+
+  return { success: true };
+}

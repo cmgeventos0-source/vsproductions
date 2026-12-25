@@ -54,6 +54,9 @@ import {
   deleteAnnouncementAction,
   getTicketsAction,
   updateTicketAction,
+  getDunningOverviewAction,
+  runDunningCheckAction,
+  reactivateTenantAction,
 } from '../actions'
 
 export const dynamic = 'force-dynamic'
@@ -253,7 +256,7 @@ export default function SuperAdminPage() {
   // Panel de administración de empresa
   const [selectedTenant, setSelectedTenant] = useState<TenantWithMetrics | null>(null)
   const [activeTab, setActiveTab] = useState<'events' | 'payments' | 'users' | 'invoices' | 'features'>('events')
-  const [activeMenu, setActiveMenu] = useState<'dashboard' | 'empresas' | 'auditoria' | 'anuncios' | 'tickets'>('dashboard')
+  const [activeMenu, setActiveMenu] = useState<'dashboard' | 'empresas' | 'cobros' | 'auditoria' | 'anuncios' | 'tickets'>('dashboard')
   const [detailsLoading, setDetailsLoading] = useState(false)
   const [tenantEvents, setTenantEvents] = useState<TenantEvent[]>([])
   const [tenantUsers, setTenantUsers] = useState<TenantUser[]>([])
@@ -278,6 +281,13 @@ export default function SuperAdminPage() {
   const [tickets, setTickets] = useState<SupportTicket[]>([])
   const [ticketsLoading, setTicketsLoading] = useState(false)
   const [ticketStatusFilter, setTicketStatusFilter] = useState('')
+
+  // Dunning / Cobros
+  const [dunningLoading, setDunningLoading] = useState(false)
+  const [runningDunning, setRunningDunning] = useState(false)
+  const [dunningInvoices, setDunningInvoices] = useState<any[]>([])
+  const [dunningTenants, setDunningTenants] = useState<any[]>([])
+  const [dunningLogs, setDunningLogs] = useState<any[]>([])
 
   // Formulario de medio de pago por empresa
   const [pmName, setPmName] = useState('')
@@ -304,6 +314,8 @@ export default function SuperAdminPage() {
       loadAnnouncements()
     } else if (activeMenu === 'tickets') {
       loadTickets()
+    } else if (activeMenu === 'cobros') {
+      loadDunning()
     }
   }, [activeMenu])
 
@@ -427,6 +439,43 @@ export default function SuperAdminPage() {
       setUsageStats(res.stats || {})
     } else {
       showToast('Error cargando estadísticas de uso: ' + res.error)
+    }
+  }
+
+  async function loadDunning() {
+    setDunningLoading(true)
+    const res = await getDunningOverviewAction()
+    if (res.success) {
+      setDunningInvoices(res.overdueInvoices || [])
+      setDunningTenants(res.atRiskTenants || [])
+      setDunningLogs(res.logs || [])
+    } else {
+      showToast('Error cargando cobros: ' + res.error)
+    }
+    setDunningLoading(false)
+  }
+
+  async function handleRunDunning() {
+    setRunningDunning(true)
+    const res = await runDunningCheckAction(7)
+    if (!res.success) {
+      showToast('Error ejecutando revisión: ' + res.error)
+    } else {
+      showToast(`Revisión lista: ${res.markedOverdue} vencidas, ${res.graceStarted} en gracia, ${res.suspendedCount} suspendidas`)
+      await loadDunning()
+      await loadDashboard()
+    }
+    setRunningDunning(false)
+  }
+
+  async function handleReactivateTenant(tenantId: string) {
+    const res = await reactivateTenantAction(tenantId)
+    if (!res.success) {
+      showToast('Error al reactivar: ' + res.error)
+    } else {
+      showToast('Empresa reactivada')
+      await loadDunning()
+      await loadDashboard()
     }
   }
 
@@ -765,6 +814,7 @@ export default function SuperAdminPage() {
           {[
             { id: 'dashboard', label: 'Dashboard' },
             { id: 'empresas', label: 'Empresas' },
+            { id: 'cobros', label: 'Cobros / Dunning' },
             { id: 'auditoria', label: 'Auditoría' },
             { id: 'anuncios', label: 'Anuncios' },
             { id: 'tickets', label: 'Tickets' },
@@ -854,6 +904,141 @@ export default function SuperAdminPage() {
             )
           })}
         </div>
+
+        {/* Cobros / Dunning */}
+        {activeMenu === 'cobros' && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 glass-card p-5">
+              <div>
+                <h2 className="text-lg font-bold flex items-center gap-2">
+                  <AlertTriangle className="w-5 h-5 text-amber-400" /> Cobros Vencidos y Suspensión Automática
+                </h2>
+                <p className="text-xs text-gray-400">
+                  Revisa facturas vencidas, aplica período de gracia (7 días) y suspende empresas morosas automáticamente.
+                </p>
+              </div>
+              <button
+                onClick={handleRunDunning}
+                disabled={runningDunning}
+                className="btn-primary text-xs py-2.5 px-5 flex items-center gap-2"
+              >
+                {runningDunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Activity className="w-4 h-4" />}
+                Ejecutar Revisión de Cobros
+              </button>
+            </div>
+
+            {dunningLoading ? (
+              <div className="py-12 flex justify-center">
+                <Loader2 className="w-6 h-6 animate-spin text-purple-400" />
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Empresas en riesgo / suspendidas */}
+                <div className="glass-card p-5 space-y-4">
+                  <h3 className="font-bold text-sm text-gray-200">
+                    Empresas en Mora o Suspendidas ({dunningTenants.length})
+                  </h3>
+                  {dunningTenants.length === 0 ? (
+                    <p className="text-xs text-gray-400 py-6 text-center">
+                      No hay empresas en período de gracia ni suspendidas.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {dunningTenants.map((t) => (
+                        <div key={t.id} className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-3">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-sm">{t.name}</span>
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                t.dunning_status === 'suspended'
+                                  ? 'bg-red-500/20 text-red-400'
+                                  : 'bg-amber-500/20 text-amber-400'
+                              }`}>
+                                {t.dunning_status === 'suspended' ? 'Suspendida' : 'En Gracia'}
+                              </span>
+                            </div>
+                            {t.grace_period_until && (
+                              <p className="text-[11px] text-gray-400">
+                                Gracia hasta: {new Date(t.grace_period_until).toLocaleDateString()}
+                              </p>
+                            )}
+                            {t.suspended_reason && (
+                              <p className="text-[11px] text-red-300">{t.suspended_reason}</p>
+                            )}
+                          </div>
+                          <button
+                            onClick={() => handleReactivateTenant(t.id)}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20"
+                          >
+                            Reactivar
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Facturas pendientes / vencidas */}
+                <div className="glass-card p-5 space-y-4">
+                  <h3 className="font-bold text-sm text-gray-200">
+                    Facturas Pendientes / Vencidas ({dunningInvoices.length})
+                  </h3>
+                  {dunningInvoices.length === 0 ? (
+                    <p className="text-xs text-gray-400 py-6 text-center">
+                      No hay facturas pendientes ni vencidas.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {dunningInvoices.map((inv) => (
+                        <div key={inv.id} className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-3">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-sm">{inv.tenant?.name || 'Empresa'}</span>
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                inv.status === 'overdue'
+                                  ? 'bg-red-500/20 text-red-400'
+                                  : 'bg-amber-500/20 text-amber-400'
+                              }`}>
+                                {inv.status}
+                              </span>
+                            </div>
+                            <p className="text-xs text-gray-300">{inv.description}</p>
+                            <p className="text-[11px] text-gray-400">
+                              Monto: {formatCOP(inv.amount)} · Vence: {inv.due_date ? new Date(inv.due_date).toLocaleDateString() : '—'}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Logs recientes de dunning */}
+            <div className="glass-card p-5 space-y-3">
+              <h3 className="font-bold text-sm text-gray-200">Historial de Cobros ({dunningLogs.length})</h3>
+              {dunningLogs.length === 0 ? (
+                <p className="text-xs text-gray-400 py-4 text-center">Sin eventos de cobro registrados.</p>
+              ) : (
+                <div className="space-y-2 max-h-72 overflow-y-auto">
+                  {dunningLogs.map((log) => (
+                    <div key={log.id} className="text-xs p-2.5 rounded-lg bg-white/[0.02] border border-white/5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/20 text-purple-300">
+                          {log.action}
+                        </span>
+                        <span className="font-semibold text-white">{log.tenant?.name || log.tenant_id}</span>
+                        <span className="text-gray-400">{log.details}</span>
+                      </div>
+                      <span className="text-[10px] text-gray-500">{new Date(log.created_at).toLocaleString()}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Auditoría */}
         {activeMenu === 'auditoria' && (
