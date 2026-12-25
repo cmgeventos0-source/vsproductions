@@ -1,261 +1,344 @@
 -- ============================================================================
 -- Aislamiento multitenant: endurecimiento de RLS (Fase 9)
 -- Objetivo: cada empresa (tenant) solo accede a SU datos, usuarios y configuración.
+-- Idempotente: verifica existencia de cada tabla antes de operar.
 -- ============================================================================
 
 -- 0) audit_logs necesita tenant_id para filtrar por empresa
-alter table public.audit_logs
-  add column if not exists tenant_id uuid references public.tenants(id) on delete set null;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='audit_logs') THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema='public' AND table_name='audit_logs' AND column_name='tenant_id'
+    ) THEN
+      ALTER TABLE public.audit_logs
+        ADD COLUMN tenant_id UUID REFERENCES public.tenants(id) ON DELETE SET NULL;
+    END IF;
+  END IF;
+END $$;
 
-create index if not exists idx_audit_logs_tenant_id on public.audit_logs(tenant_id);
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='audit_logs') THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_indexes WHERE schemaname='public' AND indexname='idx_audit_logs_tenant_id'
+    ) THEN
+      CREATE INDEX IF NOT EXISTS idx_audit_logs_tenant_id ON public.audit_logs(tenant_id);
+    END IF;
+  END IF;
+END $$;
 
--- ----------------------------------------------------------------------------
 -- 1) feature_flags / usage_logs: un admin normal solo ve/modifica su tenant
--- ----------------------------------------------------------------------------
-drop policy if exists "super_admin manage feature_flags" on public.feature_flags;
-create policy "feature_flags tenant scoped" on public.feature_flags
-  for all
-  using (
-    public.is_super_admin()
-    or (public.is_admin() and tenant_id = public.get_user_tenant_id())
-  )
-  with check (
-    public.is_super_admin()
-    or (public.is_admin() and tenant_id = public.get_user_tenant_id())
-  );
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='feature_flags') THEN
+    DROP POLICY IF EXISTS "super_admin manage feature_flags" ON public.feature_flags;
+    CREATE POLICY "feature_flags tenant scoped" ON public.feature_flags
+      FOR ALL
+      USING (
+        public.is_super_admin()
+        OR (public.is_admin() AND tenant_id = public.get_user_tenant_id())
+      )
+      WITH CHECK (
+        public.is_super_admin()
+        OR (public.is_admin() AND tenant_id = public.get_user_tenant_id())
+      );
+  END IF;
+END $$;
 
-drop policy if exists "super_admin manage usage_logs" on public.usage_logs;
-create policy "usage_logs tenant scoped" on public.usage_logs
-  for all
-  using (
-    public.is_super_admin()
-    or (public.is_admin() and tenant_id = public.get_user_tenant_id())
-  )
-  with check (
-    public.is_super_admin()
-    or (public.is_admin() and tenant_id = public.get_user_tenant_id())
-  );
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='usage_logs') THEN
+    DROP POLICY IF EXISTS "super_admin manage usage_logs" ON public.usage_logs;
+    CREATE POLICY "usage_logs tenant scoped" ON public.usage_logs
+      FOR ALL
+      USING (
+        public.is_super_admin()
+        OR (public.is_admin() AND tenant_id = public.get_user_tenant_id())
+      )
+      WITH CHECK (
+        public.is_super_admin()
+        OR (public.is_admin() AND tenant_id = public.get_user_tenant_id())
+      );
+  END IF;
+END $$;
 
--- ----------------------------------------------------------------------------
 -- 2) invoices: un admin normal solo ve/crea facturas de su tenant
--- ----------------------------------------------------------------------------
-drop policy if exists "super_admin manage invoices" on public.invoices;
-create policy "invoices tenant scoped" on public.invoices
-  for all
-  using (
-    public.is_super_admin()
-    or (public.is_admin() and tenant_id = public.get_user_tenant_id())
-  )
-  with check (
-    public.is_super_admin()
-    or (public.is_admin() and tenant_id = public.get_user_tenant_id())
-  );
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='invoices') THEN
+    DROP POLICY IF EXISTS "super_admin manage invoices" ON public.invoices;
+    CREATE POLICY "invoices tenant scoped" ON public.invoices
+      FOR ALL
+      USING (
+        public.is_super_admin()
+        OR (public.is_admin() AND tenant_id = public.get_user_tenant_id())
+      )
+      WITH CHECK (
+        public.is_super_admin()
+        OR (public.is_admin() AND tenant_id = public.get_user_tenant_id())
+      );
+  END IF;
+END $$;
 
--- ----------------------------------------------------------------------------
 -- 3) payment_methods: solo Super Admin gestiona; públicos solo lectura de activos
--- ----------------------------------------------------------------------------
-drop policy if exists "payment_methods_select" on public.payment_methods;
-drop policy if exists "payment_methods_insert" on public.payment_methods;
-drop policy if exists "payment_methods_update" on public.payment_methods;
-drop policy if exists "payment_methods_delete" on public.payment_methods;
-drop policy if exists "super_admin manage payment_methods" on public.payment_methods;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='payment_methods') THEN
+    DROP POLICY IF EXISTS "payment_methods_select" ON public.payment_methods;
+    DROP POLICY IF EXISTS "payment_methods_insert" ON public.payment_methods;
+    DROP POLICY IF EXISTS "payment_methods_update" ON public.payment_methods;
+    DROP POLICY IF EXISTS "payment_methods_delete" ON public.payment_methods;
+    DROP POLICY IF EXISTS "super_admin manage payment_methods" ON public.payment_methods;
 
-create policy "payment_methods public read" on public.payment_methods
-  for select using (true);
+    CREATE POLICY "payment_methods public read" ON public.payment_methods
+      FOR SELECT USING (true);
 
-create policy "payment_methods super admin manage" on public.payment_methods
-  for all
-  using (public.is_super_admin())
-  with check (public.is_super_admin());
+    CREATE POLICY "payment_methods super admin manage" ON public.payment_methods
+      FOR ALL
+      USING (public.is_super_admin())
+      WITH CHECK (public.is_super_admin());
+  END IF;
+END $$;
 
--- ----------------------------------------------------------------------------
--- 4) payment_verifications: solo admin/super admin (nunca usuarios públicos)
--- ----------------------------------------------------------------------------
-drop policy if exists "payment_verifications_select" on public.payment_verifications;
-drop policy if exists "payment_verifications_insert" on public.payment_verifications;
-drop policy if exists "payment_verifications_update" on public.payment_verifications;
+-- 4) payment_verifications: solo admin/super admin
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='payment_verifications') THEN
+    DROP POLICY IF EXISTS "payment_verifications_select" ON public.payment_verifications;
+    DROP POLICY IF EXISTS "payment_verifications_insert" ON public.payment_verifications;
+    DROP POLICY IF EXISTS "payment_verifications_update" ON public.payment_verifications;
 
-create policy "payment_verifications admin read" on public.payment_verifications
-  for select using (public.is_super_admin() or public.is_admin());
+    CREATE POLICY "payment_verifications admin read" ON public.payment_verifications
+      FOR SELECT USING (public.is_super_admin() OR public.is_admin());
 
-create policy "payment_verifications admin write" on public.payment_verifications
-  for insert with check (public.is_super_admin() or public.is_admin());
+    CREATE POLICY "payment_verifications admin write" ON public.payment_verifications
+      FOR INSERT WITH CHECK (public.is_super_admin() OR public.is_admin());
 
-create policy "payment_verifications admin update" on public.payment_verifications
-  for update using (public.is_super_admin() or public.is_admin())
-  with check (public.is_super_admin() or public.is_admin());
+    CREATE POLICY "payment_verifications admin update" ON public.payment_verifications
+      FOR UPDATE USING (public.is_super_admin() OR public.is_admin())
+      WITH CHECK (public.is_super_admin() OR public.is_admin());
+  END IF;
+END $$;
 
--- ----------------------------------------------------------------------------
 -- 5) audit_logs: solo Super Admin (o admin de ese tenant si el log lo tiene)
--- ----------------------------------------------------------------------------
-drop policy if exists "audit_select_admin" on public.audit_logs;
-drop policy if exists "audit_insert_system" on public.audit_logs;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='audit_logs') THEN
+    DROP POLICY IF EXISTS "audit_select_admin" ON public.audit_logs;
+    DROP POLICY IF EXISTS "audit_insert_system" ON public.audit_logs;
 
-create policy "audit_logs super admin read" on public.audit_logs
-  for select using (public.is_super_admin());
+    CREATE POLICY "audit_logs super admin read" ON public.audit_logs
+      FOR SELECT USING (public.is_super_admin());
 
-create policy "audit_logs system insert" on public.audit_logs
-  for insert with check (true);
+    CREATE POLICY "audit_logs system insert" ON public.audit_logs
+      FOR INSERT WITH CHECK (true);
+  END IF;
+END $$;
 
--- ----------------------------------------------------------------------------
 -- 6) shopping_carts / recent_searches: corregir fuga por session_id IS NOT NULL
--- ----------------------------------------------------------------------------
-drop policy if exists "cart_user_access" on public.shopping_carts;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='shopping_carts') THEN
+    DROP POLICY IF EXISTS "cart_user_access" ON public.shopping_carts;
 
-create policy "cart_user_select" on public.shopping_carts
-  for select using (auth.uid() = user_id);
+    CREATE POLICY "cart_user_select" ON public.shopping_carts
+      FOR SELECT USING (auth.uid() = user_id);
 
-create policy "cart_user_insert" on public.shopping_carts
-  for insert with check (auth.uid() = user_id);
+    CREATE POLICY "cart_user_insert" ON public.shopping_carts
+      FOR INSERT WITH CHECK (auth.uid() = user_id);
 
-create policy "cart_user_update" on public.shopping_carts
-  for update using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+    CREATE POLICY "cart_user_update" ON public.shopping_carts
+      FOR UPDATE USING (auth.uid() = user_id)
+      WITH CHECK (auth.uid() = user_id);
 
-create policy "cart_user_delete" on public.shopping_carts
-  for delete using (auth.uid() = user_id);
+    CREATE POLICY "cart_user_delete" ON public.shopping_carts
+      FOR DELETE USING (auth.uid() = user_id);
+  END IF;
+END $$;
 
-drop policy if exists "recent_searches_user_access" on public.recent_searches;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='recent_searches') THEN
+    DROP POLICY IF EXISTS "recent_searches_user_access" ON public.recent_searches;
 
-create policy "recent_searches_user_select" on public.recent_searches
-  for select using (auth.uid() = user_id);
+    CREATE POLICY "recent_searches_user_select" ON public.recent_searches
+      FOR SELECT USING (auth.uid() = user_id);
 
-create policy "recent_searches_user_insert" on public.recent_searches
-  for insert with check (auth.uid() = user_id);
+    CREATE POLICY "recent_searches_user_insert" ON public.recent_searches
+      FOR INSERT WITH CHECK (auth.uid() = user_id);
 
-create policy "recent_searches_user_update" on public.recent_searches
-  for update using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+    CREATE POLICY "recent_searches_user_update" ON public.recent_searches
+      FOR UPDATE USING (auth.uid() = user_id)
+      WITH CHECK (auth.uid() = user_id);
 
-create policy "recent_searches_user_delete" on public.recent_searches
-  for delete using (auth.uid() = user_id);
+    CREATE POLICY "recent_searches_user_delete" ON public.recent_searches
+      FOR DELETE USING (auth.uid() = user_id);
+  END IF;
+END $$;
 
--- ----------------------------------------------------------------------------
 -- 7) notification_logs: política rota (referencia auth.users.role) -> corregir
--- ----------------------------------------------------------------------------
-drop policy if exists "notification_logs_admin_read" on public.notification_logs;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='notification_logs') THEN
+    DROP POLICY IF EXISTS "notification_logs_admin_read" ON public.notification_logs;
 
-create policy "notification_logs admin read" on public.notification_logs
-  for select using (public.is_super_admin() or public.is_admin());
+    CREATE POLICY "notification_logs admin read" ON public.notification_logs
+      FOR SELECT USING (public.is_super_admin() OR public.is_admin());
+  END IF;
+END $$;
 
--- ----------------------------------------------------------------------------
 -- 8) support_tickets / global_announcements / dunning_logs: aislamiento por tenant
--- ----------------------------------------------------------------------------
-drop policy if exists "tenants manage own tickets" on public.support_tickets;
-create policy "support_tickets tenant scoped" on public.support_tickets
-  for all
-  using (
-    public.is_super_admin()
-    or public.get_user_tenant_id() = tenant_id
-  )
-  with check (
-    public.is_super_admin()
-    or public.get_user_tenant_id() = tenant_id
-  );
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='support_tickets') THEN
+    DROP POLICY IF EXISTS "tenants manage own tickets" ON public.support_tickets;
+    CREATE POLICY "support_tickets tenant scoped" ON public.support_tickets
+      FOR ALL
+      USING (
+        public.is_super_admin()
+        OR public.get_user_tenant_id() = tenant_id
+      )
+      WITH CHECK (
+        public.is_super_admin()
+        OR public.get_user_tenant_id() = tenant_id
+      );
+  END IF;
+END $$;
 
-drop policy if exists "tenants read active announcements" on public.global_announcements;
-create policy "global_announcements read active" on public.global_announcements
-  for select using (
-    public.is_super_admin()
-    or public.is_admin()
-    or (
-      is_active
-      and starts_at <= now()
-      and (ends_at is null or ends_at > now())
-      and (target_tenant_id is null or target_tenant_id = public.get_user_tenant_id())
-    )
-  );
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='global_announcements') THEN
+    DROP POLICY IF EXISTS "tenants read active announcements" ON public.global_announcements;
+    CREATE POLICY "global_announcements read active" ON public.global_announcements
+      FOR SELECT USING (
+        public.is_super_admin()
+        OR public.is_admin()
+        OR (
+          is_active
+          AND starts_at <= now()
+          AND (ends_at IS NULL OR ends_at > now())
+          AND (target_tenant_id IS NULL OR target_tenant_id = public.get_user_tenant_id())
+        )
+      );
 
-drop policy if exists "super_admin manage announcements" on public.global_announcements;
-create policy "global_announcements super admin manage" on public.global_announcements
-  for all
-  using (public.is_super_admin())
-  with check (public.is_super_admin());
+    DROP POLICY IF EXISTS "super_admin manage announcements" ON public.global_announcements;
+    CREATE POLICY "global_announcements super admin manage" ON public.global_announcements
+      FOR ALL
+      USING (public.is_super_admin())
+      WITH CHECK (public.is_super_admin());
+  END IF;
+END $$;
 
-drop policy if exists "super_admin manage dunning_logs" on public.dunning_logs;
-create policy "dunning_logs tenant scoped" on public.dunning_logs
-  for all
-  using (
-    public.is_super_admin()
-    or public.get_user_tenant_id() = tenant_id
-  )
-  with check (
-    public.is_super_admin()
-    or public.get_user_tenant_id() = tenant_id
-  );
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='dunning_logs') THEN
+    DROP POLICY IF EXISTS "super_admin manage dunning_logs" ON public.dunning_logs;
+    CREATE POLICY "dunning_logs tenant scoped" ON public.dunning_logs
+      FOR ALL
+      USING (
+        public.is_super_admin()
+        OR public.get_user_tenant_id() = tenant_id
+      )
+      WITH CHECK (
+        public.is_super_admin()
+        OR public.get_user_tenant_id() = tenant_id
+      );
+  END IF;
+END $$;
 
--- ----------------------------------------------------------------------------
 -- 9) profiles: cada usuario solo lee su propio perfil (los admins leen los de su tenant)
--- ----------------------------------------------------------------------------
-drop policy if exists "profiles_self_read" on public.profiles;
-create policy "profiles self read" on public.profiles
-  for select using (auth.uid() = id);
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='profiles') THEN
+    DROP POLICY IF EXISTS "profiles_self_read" ON public.profiles;
+    CREATE POLICY "profiles self read" ON public.profiles
+      FOR SELECT USING (auth.uid() = id);
 
-create policy "profiles tenant admin read" on public.profiles
-  for select using (
-    public.is_super_admin()
-    or (public.is_admin() and tenant_id = public.get_user_tenant_id())
-  );
+    CREATE POLICY "profiles tenant admin read" ON public.profiles
+      FOR SELECT USING (
+        public.is_super_admin()
+        OR (public.is_admin() AND tenant_id = public.get_user_tenant_id())
+      );
 
-drop policy if exists "profiles_self_update" on public.profiles;
-create policy "profiles self update" on public.profiles
-  for update using (auth.uid() = id)
-  with check (auth.uid() = id);
+    DROP POLICY IF EXISTS "profiles_self_update" ON public.profiles;
+    CREATE POLICY "profiles self update" ON public.profiles
+      FOR UPDATE USING (auth.uid() = id)
+      WITH CHECK (auth.uid() = id);
+  END IF;
+END $$;
 
--- ----------------------------------------------------------------------------
 -- 10) orders / tickets / events: asegurar aislamiento por tenant para admins
--- ----------------------------------------------------------------------------
-drop policy if exists "admin manage orders" on public.orders;
-create policy "orders admin tenant scoped" on public.orders
-  for all
-  using (
-    public.is_super_admin()
-    or (public.is_admin() and tenant_id = public.get_user_tenant_id())
-  )
-  with check (
-    public.is_super_admin()
-    or (public.is_admin() and tenant_id = public.get_user_tenant_id())
-  );
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='orders') THEN
+    DROP POLICY IF EXISTS "admin manage orders" ON public.orders;
+    CREATE POLICY "orders admin tenant scoped" ON public.orders
+      FOR ALL
+      USING (
+        public.is_super_admin()
+        OR (public.is_admin() AND tenant_id = public.get_user_tenant_id())
+      )
+      WITH CHECK (
+        public.is_super_admin()
+        OR (public.is_admin() AND tenant_id = public.get_user_tenant_id())
+      );
+  END IF;
+END $$;
 
-drop policy if exists "admin manage tickets" on public.tickets;
-create policy "tickets admin tenant scoped" on public.tickets
-  for all
-  using (
-    public.is_super_admin()
-    or (public.is_admin() and exists (
-      select 1 from public.orders o
-      where o.id = tickets.order_id
-      and o.tenant_id = public.get_user_tenant_id()
-    ))
-  )
-  with check (
-    public.is_super_admin()
-    or (public.is_admin() and exists (
-      select 1 from public.orders o
-      where o.id = tickets.order_id
-      and o.tenant_id = public.get_user_tenant_id()
-    ))
-  );
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='tickets') THEN
+    DROP POLICY IF EXISTS "admin manage tickets" ON public.tickets;
+    CREATE POLICY "tickets admin tenant scoped" ON public.tickets
+      FOR ALL
+      USING (
+        public.is_super_admin()
+        OR (public.is_admin() AND EXISTS (
+          SELECT 1 FROM public.orders o
+          WHERE o.id = tickets.order_id
+          AND o.tenant_id = public.get_user_tenant_id()
+        ))
+      )
+      WITH CHECK (
+        public.is_super_admin()
+        OR (public.is_admin() AND EXISTS (
+          SELECT 1 FROM public.orders o
+          WHERE o.id = tickets.order_id
+          AND o.tenant_id = public.get_user_tenant_id()
+        ))
+      );
+  END IF;
+END $$;
 
-drop policy if exists "admin manage events" on public.events;
-create policy "events admin tenant scoped" on public.events
-  for all
-  using (
-    public.is_super_admin()
-    or (public.is_admin() and tenant_id = public.get_user_tenant_id())
-  )
-  with check (
-    public.is_super_admin()
-    or (public.is_admin() and tenant_id = public.get_user_tenant_id())
-  );
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='events') THEN
+    DROP POLICY IF EXISTS "admin manage events" ON public.events;
+    CREATE POLICY "events admin tenant scoped" ON public.events
+      FOR ALL
+      USING (
+        public.is_super_admin()
+        OR (public.is_admin() AND tenant_id = public.get_user_tenant_id())
+      )
+      WITH CHECK (
+        public.is_super_admin()
+        OR (public.is_admin() AND tenant_id = public.get_user_tenant_id())
+      );
+  END IF;
+END $$;
 
--- ----------------------------------------------------------------------------
 -- 11) tenants: cada usuario solo lee su empresa (super admin ve todas)
--- ----------------------------------------------------------------------------
-drop policy if exists "tenants_read" on public.tenants;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='tenants') THEN
+    DROP POLICY IF EXISTS "tenants_read" ON public.tenants;
 
-create policy "tenants read scoped" on public.tenants
-  for select using (
-    public.is_super_admin()
-    or id = public.get_user_tenant_id()
-  );
+    CREATE POLICY "tenants read scoped" ON public.tenants
+      FOR SELECT USING (
+        public.is_super_admin()
+        OR id = public.get_user_tenant_id()
+      );
+  END IF;
+END $$;

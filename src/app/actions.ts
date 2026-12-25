@@ -664,6 +664,14 @@ export async function redeemTicketAction(rawTicketCode: string, expectedFunction
     };
   }
 
+  // Verificar pertenencia al tenant del admin
+  if (user.role !== "super_admin") {
+    const orderTenantId = await getOrderTenantId(ticket.order_id);
+    if (!orderTenantId || orderTenantId !== user.tenant_id) {
+      return { status: "invalid", message: "❌ No tienes permisos para esta boleta." };
+    }
+  }
+
   let zone: { id: string; name: string; color: string } | null = null;
   let seat: { id: string; row_name: string; number: string } | null = null;
   let eventFunction: { id: string; name: string; starts_at: string; event_id: string } | null = null;
@@ -772,10 +780,17 @@ export async function redeemTicketAction(rawTicketCode: string, expectedFunction
 export async function getAdmissionEventsAction() {
   await requireAdmin();
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const actor = await requireAuth();
+  let query = supabase
     .from("event_functions")
-    .select("id, name, starts_at, event_id, events(id, name, image_url)")
+    .select("id, name, starts_at, event_id, events(id, name, image_url, tenant_id)")
     .order("starts_at", { ascending: false });
+
+  if (actor.role !== "super_admin" && actor.tenant_id) {
+    query = query.eq("events.tenant_id", actor.tenant_id);
+  }
+
+  const { data, error } = await query;
 
   if (error) return { success: false, error: error.message, functions: [] };
   return { success: true, functions: data || [] };
@@ -784,10 +799,15 @@ export async function getAdmissionEventsAction() {
 export async function getAdmissionStatsAction(functionId?: string) {
   await requireAdmin();
   const supabase = await createClient();
+  const actor = await requireAuth();
 
-  let query = supabase.from("tickets").select("id, function_id, zone_id, status, holder_name, code, redeemed_at, ticket_type");
+  let query = supabase.from("tickets").select("id, function_id, zone_id, status, holder_name, code, redeemed_at, ticket_type, orders(tenant_id)");
   if (functionId) {
     query = query.eq("function_id", functionId);
+  }
+
+  if (actor.role !== "super_admin" && actor.tenant_id) {
+    query = query.eq("orders.tenant_id", actor.tenant_id);
   }
   const { data: tickets, error } = await query;
   if (error) return { success: false, error: error.message };
@@ -841,26 +861,36 @@ export async function getAdmissionStatsAction(functionId?: string) {
 export async function searchTicketsForAdmissionAction(queryStr: string, functionId?: string) {
   await requireAdmin();
   const supabase = await createClient();
+  const actor = await requireAuth();
   const cleanQuery = queryStr.trim();
   if (!cleanQuery) return { success: true, tickets: [] };
 
   // Buscar por código o titular
   let ticketQuery = supabase
     .from("tickets")
-    .select("id, order_id, function_id, zone_id, seat_id, holder_name, code, status, redeemed_at, ticket_type, zones(name, color), seats(row_name, number)")
+    .select("id, order_id, function_id, zone_id, seat_id, holder_name, code, status, redeemed_at, ticket_type, zones(name, color), seats(row_name, number), orders(tenant_id)")
     .or(`code.ilike.%${cleanQuery}%,holder_name.ilike.%${cleanQuery}%`);
 
   if (functionId) {
     ticketQuery = ticketQuery.eq("function_id", functionId);
   }
+
+  if (actor.role !== "super_admin" && actor.tenant_id) {
+    ticketQuery = ticketQuery.eq("orders.tenant_id", actor.tenant_id);
+  }
+
   const { data: ticketsByCodeOrHolder } = await ticketQuery.limit(25);
 
   // Buscar también en órdenes por número de documento o nombre
   let ordersQuery = supabase
     .from("orders")
-    .select("id, customer_name, customer_id_number, email")
+    .select("id, customer_name, customer_id_number, email, tenant_id")
     .or(`customer_id_number.ilike.%${cleanQuery}%,customer_name.ilike.%${cleanQuery}%`)
     .limit(10);
+
+  if (actor.role !== "super_admin" && actor.tenant_id) {
+    ordersQuery = ordersQuery.eq("tenant_id", actor.tenant_id);
+  }
 
   const { data: matchingOrders } = await ordersQuery;
   let ticketsFromOrders: any[] = [];
@@ -1027,6 +1057,11 @@ export async function saveMercadoPagoConfigAction(config: MercadoPagoConfig) {
 }
 
 export async function generateTicketsForOrder(orderId: string) {
+  const user = await requireAuth();
+  const orderTenantId = await getOrderTenantId(orderId);
+  if (user.role !== "super_admin" && (!orderTenantId || orderTenantId !== user.tenant_id)) {
+    return;
+  }
   const supabase = createAdminClient();
 
   // Protección de idempotencia: evitar duplicar boletas si la función se llama varias veces (ej. webhook + redirección)
@@ -1087,6 +1122,7 @@ export async function generateTicketsForOrder(orderId: string) {
 }
 
 export async function saveZoneCoordinatesAction(zoneId: string, coords: string | null) {
+  if (!(await assertTenantAccess(await getZoneTenantId(zoneId)))) return { success: false, error: "Acceso denegado" };
   await requireAdmin();
   const supabase = await createClient();
   const { error } = await supabase
@@ -1099,6 +1135,7 @@ export async function saveZoneCoordinatesAction(zoneId: string, coords: string |
 }
 
 export async function renameZoneAction(zoneId: string, newName: string) {
+  if (!(await assertTenantAccess(await getZoneTenantId(zoneId)))) return { success: false, error: "Acceso denegado" };
   await requireAdmin();
   const supabase = await createClient();
   const { error } = await supabase
@@ -1527,6 +1564,17 @@ export async function createUserAction(data: {
 }) {
   await requireAdmin();
   const admin = createAdminClient();
+  const actor = await requireAuth();
+
+  // Un admin normal solo puede crear usuarios de su propio tenant
+  if (actor.role !== "super_admin") {
+    if (!actor.tenant_id) return { success: false, error: "No tienes tenant asignado." };
+    data.tenant_id = actor.tenant_id;
+  }
+
+  if (!data.tenant_id) {
+    return { success: false, error: "Falta tenant_id." };
+  }
 
   const { data: authData, error: authError } = await admin.auth.admin.createUser({
     email: data.email,
@@ -1707,6 +1755,7 @@ export async function deleteVenueAction(id: string) {
 }
 
 export async function uploadImageAction(file: File) {
+  await requireAuth();
   const supabase = await createClient();
   const fileExt = file.name.split(".").pop();
   const fileName = `events/${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
@@ -1753,6 +1802,14 @@ export async function transferTicketAction(ticketId: string, newHolderEmail: str
 
   if (ticket.status !== 'active') {
     return { success: false, error: 'Solo se pueden transferir boletas activas.' };
+  }
+
+  // Verificar pertenencia al tenant
+  if (user.role !== 'super_admin') {
+    const orderTenantId = await getOrderTenantId(ticket.order_id);
+    if (!orderTenantId || orderTenantId !== user.tenant_id) {
+      return { success: false, error: 'No tienes permisos para transferir esta boleta.' };
+    }
   }
 
   // Verificar pertenencia de la orden
@@ -2017,7 +2074,11 @@ export async function resetEventAction(eventId: string) {
 // ============================================================================
 
 export async function getSuperAdminDashboardAction() {
-  await requireSuperAdmin();
+  try {
+    await requireSuperAdmin();
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : "Acceso denegado" };
+  }
   const admin = createAdminClient();
 
   const [
@@ -2552,8 +2613,14 @@ export async function deleteAnnouncementAction(id: string) {
 export async function getAnnouncementsAction(activeOnly = false) {
   await requireAdmin();
   const admin = createAdminClient();
+  const actor = await requireAuth();
 
   let query = admin.from("global_announcements").select("*").order("created_at", { ascending: false });
+
+  if (actor.role !== "super_admin" && actor.tenant_id) {
+    query = query.or(`target_tenant_id.is.null,target_tenant_id.eq.${actor.tenant_id}`);
+  }
+
   if (activeOnly) {
     const now = new Date().toISOString();
     query = query.eq("is_active", true).lte("starts_at", now).or("ends_at.is.null,ends_at.gt." + now);

@@ -77,6 +77,18 @@ export async function middleware(request: NextRequest) {
         return NextResponse.redirect(new URL("/acceso-denegado", request.url));
       }
     }
+
+    if (pathname.startsWith("/super-admin")) {
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", userId)
+        .maybeSingle();
+
+      if (!profile || profile.role !== "super_admin") {
+        return NextResponse.redirect(new URL("/acceso-denegado", request.url));
+      }
+    }
   } catch (err) {
     console.error("[middleware] unexpected error:", err);
     // Never allow protected content through when validation is unavailable.
