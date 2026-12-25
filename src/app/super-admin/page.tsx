@@ -48,6 +48,7 @@ import {
   deleteInvoiceAction,
   setFeatureFlagAction,
   getAuditLogsAction,
+  getUsageStatsAction,
 } from '../actions'
 
 export const dynamic = 'force-dynamic'
@@ -239,6 +240,8 @@ export default function SuperAdminPage() {
   const [auditLoading, setAuditLoading] = useState(false)
   const [auditCount, setAuditCount] = useState(0)
   const [auditFilter, setAuditFilter] = useState({ action: '', tenant_id: '' })
+  // Usage stats
+  const [usageStats, setUsageStats] = useState<Record<string, Record<string, number>>>({})
 
   // Formulario de medio de pago por empresa
   const [pmName, setPmName] = useState('')
@@ -256,6 +259,7 @@ export default function SuperAdminPage() {
 
   useEffect(() => {
     loadDashboard()
+    loadUsageStats()
   }, [])
   useEffect(() => {
     if (activeMenu === 'auditoria') {
@@ -310,6 +314,15 @@ export default function SuperAdminPage() {
       showToast('Error cargando auditoría: ' + res.error)
     }
     setAuditLoading(false)
+  }
+
+  async function loadUsageStats() {
+    const res = await getUsageStatsAction()
+    if (res.success) {
+      setUsageStats(res.stats || {})
+    } else {
+      showToast('Error cargando estadísticas de uso: ' + res.error)
+    }
   }
 
   async function openTenantManager(tenant: TenantWithMetrics) {
@@ -1016,6 +1029,8 @@ export default function SuperAdminPage() {
                 const st = STATUS_LABELS[tenant.subscription_status] || STATUS_LABELS.active
                 const eventsUsage = tenant.max_events > 0 ? Math.min(100, Math.round((tenant.eventsCount / tenant.max_events) * 100)) : 0
                 const usersUsage = tenant.max_users > 0 ? Math.min(100, Math.round((tenant.usersCount / tenant.max_users) * 100)) : 0
+                const tenantUsage = usageStats[tenant.id] || {}
+                const ordersUsed = tenantUsage.ordenes || 0
 
                 return (
                   <div
@@ -1063,7 +1078,7 @@ export default function SuperAdminPage() {
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3 max-w-md pt-1">
+                      <div className="grid grid-cols-2 md:grid-cols-3 gap-3 max-w-md pt-1">
                         <div>
                           <div className="flex justify-between text-[10px] text-gray-400 mb-1">
                             <span>Eventos</span>
@@ -1075,6 +1090,7 @@ export default function SuperAdminPage() {
                               style={{ width: `${eventsUsage}%` }}
                             />
                           </div>
+                          <p className="text-[10px] text-gray-500 mt-1">{tenant.eventsCount}/{tenant.max_events}</p>
                         </div>
                         <div>
                           <div className="flex justify-between text-[10px] text-gray-400 mb-1">
@@ -1087,6 +1103,17 @@ export default function SuperAdminPage() {
                               style={{ width: `${usersUsage}%` }}
                             />
                           </div>
+                          <p className="text-[10px] text-gray-500 mt-1">{tenant.usersCount}/{tenant.max_users}</p>
+                        </div>
+                        <div>
+                          <div className="flex justify-between text-[10px] text-gray-400 mb-1">
+                            <span>Órdenes</span>
+                            <span>{ordersUsed}</span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                            <div className="h-full rounded-full bg-emerald-400" style={{ width: '100%' }} />
+                          </div>
+                          <p className="text-[10px] text-gray-500 mt-1">uso real este mes</p>
                         </div>
                       </div>
                     </div>

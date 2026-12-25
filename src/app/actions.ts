@@ -66,6 +66,23 @@ export async function createOrder(formData: FormData) {
 
   const { data: { user } } = await supabase.auth.getUser();
 
+  let tenantId: string | null = null;
+  if (user) {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("tenant_id")
+      .eq("id", user.id)
+      .single();
+    tenantId = profile?.tenant_id || null;
+  }
+
+  if (tenantId) {
+    const canOrder = await checkFeatureAction(tenantId, "ordenes");
+    if (!canOrder) {
+      throw new Error("Esta empresa no tiene habilitada la función de órdenes o ha excedido su límite.");
+    }
+  }
+
   let zone = null;
   if (zoneId) {
     let { data: zData, error: zErr } = await supabase
@@ -258,10 +275,15 @@ export async function createOrder(formData: FormData) {
     service_fee: computedServiceFee,
     total: finalTotal,
     payment_method: paymentMethod,
-    receipt_url: receiptUrl
+    receipt_url: receiptUrl,
+    tenant_id: tenantId || undefined
   });
 
   if (orderError) throw orderError;
+
+  if (tenantId) {
+    await trackUsageAction(tenantId, "ordenes", 1);
+  }
 
   if (seatIds.length > 0) {
     const seatItems = seatIds.map(seatId => ({
@@ -790,6 +812,23 @@ export async function addToCart(data: {
 }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
+
+  let tenantId: string | null = null;
+  if (user) {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("tenant_id")
+      .eq("id", user.id)
+      .single();
+    tenantId = profile?.tenant_id || null;
+  }
+
+  if (tenantId) {
+    const canOrder = await checkFeatureAction(tenantId, "ordenes");
+    if (!canOrder) {
+      throw new Error("Esta empresa no tiene habilitada la función de órdenes o ha excedido su límite.");
+    }
+  }
 
   // 1. Obtener o crear carrito para el usuario
   let { data: cart } = await supabase
@@ -2290,4 +2329,34 @@ export async function getAuditLogsAction(filters?: {
 
   if (error) return { success: false, error: error.message };
   return { success: true, data: data || [], count: count || 0 };
+}
+
+export async function getUsageStatsAction(tenantId?: string) {
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  let query = admin
+    .from("usage_logs")
+    .select("tenant_id, feature_name, usage_count")
+    .order("tenant_id, feature_name");
+
+  if (tenantId) {
+    query = query.eq("tenant_id", tenantId);
+  }
+
+  const { data, error } = await query;
+
+  if (error) return { success: false, error: error.message };
+
+  // Agrupar por tenant_id y feature_name, sumando usage_count
+  const stats: Record<string, Record<string, number>> = {};
+  (data || []).forEach((row: any) => {
+    const tid = row.tenant_id;
+    const fname = row.feature_name;
+    const count = row.usage_count || 0;
+    if (!stats[tid]) stats[tid] = {};
+    stats[tid][fname] = (stats[tid][fname] || 0) + count;
+  });
+
+  return { success: true, stats };
 }
