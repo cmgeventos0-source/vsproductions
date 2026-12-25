@@ -1,5 +1,25 @@
 -- Fase 6: Dunning (Cobros Vencidos y Suspensión Automática)
 
+-- Asegurar que exista tenant_invoices
+create table if not exists public.tenant_invoices (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null references public.tenants(id) on delete cascade,
+  amount numeric not null,
+  status text not null default 'pending' check (status in ('pending', 'paid', 'overdue', 'cancelled')),
+  due_date timestamptz,
+  paid_at timestamptz,
+  description text not null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.tenant_invoices enable row level security;
+
+drop policy if exists "super_admin manage tenant_invoices" on public.tenant_invoices;
+create policy "super_admin manage tenant_invoices" on public.tenant_invoices
+  for all
+  using (public.is_super_admin() or public.is_admin())
+  with check (public.is_super_admin() or public.is_admin());
+
 -- Columnas de control en tenants
 alter table public.tenants
   add column if not exists dunning_status text not null default 'none' check (dunning_status in ('none', 'grace_period', 'suspended')),
