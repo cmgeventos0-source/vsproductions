@@ -1798,8 +1798,20 @@ export async function createEventAction(eventPayload: {
       }
     }
 
+    let finalSlug = eventPayload.slug.trim();
+    const { data: existingEvent } = await admin
+      .from("events")
+      .select("id")
+      .eq("slug", finalSlug)
+      .maybeSingle();
+
+    if (existingEvent) {
+      const suffix = Math.random().toString(36).substring(2, 6);
+      finalSlug = `${finalSlug.slice(0, 95)}-${suffix}`;
+    }
+
     const payload: any = {
-      slug: eventPayload.slug.trim(),
+      slug: finalSlug,
       name: eventPayload.name.trim(),
       category_id: eventPayload.category_id || null,
       venue_id: eventPayload.venue_id || null,
