@@ -2099,11 +2099,11 @@ export async function getSuperAdminDashboardAction() {
   const eventsRes = getData(results[2], 2);
   const ordersRes = getData(results[3], 3);
 
-  const tenants = tenantsRes.data;
+  const tenants = (tenantsRes.data as any[]) || [];
   const tenantsErr = tenantsRes.error;
-  const profiles = profilesRes.data;
-  const events = eventsRes.data;
-  const orders = ordersRes.data;
+  const profiles = (profilesRes.data as any[]) || [];
+  const events = (eventsRes.data as any[]) || [];
+  const orders = (ordersRes.data as any[]) || [];
 
   if (tenantsErr) {
     return { success: false, error: tenantsErr.message };
