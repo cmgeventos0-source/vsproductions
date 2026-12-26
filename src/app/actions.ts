@@ -2080,39 +2080,44 @@ export async function getSuperAdminDashboardAction() {
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : "Acceso denegado" };
   }
+
   const admin = createAdminClient();
 
-  const results = await Promise.allSettled([
-    admin.from("tenants").select("*").order("created_at", { ascending: false }),
-    admin.from("profiles").select("id, tenant_id, role"),
-    admin.from("events").select("id, tenant_id, is_active"),
-    admin.from("orders").select("id, tenant_id, status, total"),
-  ]);
-
-  const getData = (r: PromiseSettledResult<{ data: any; error: any }>, index: number) => {
-    if (r.status === "rejected") return { data: null, error: r.reason };
-    return r.value;
-  };
-
-  const tenantsRes = getData(results[0], 0);
-  const profilesRes = getData(results[1], 1);
-  const eventsRes = getData(results[2], 2);
-  const ordersRes = getData(results[3], 3);
-
-  const tenants = (tenantsRes.data as any[]) || [];
-  const tenantsErr = tenantsRes.error;
-  const profiles = (profilesRes.data as any[]) || [];
-  const events = (eventsRes.data as any[]) || [];
-  const orders = (ordersRes.data as any[]) || [];
-
-  if (tenantsErr) {
-    return { success: false, error: tenantsErr.message };
+  // Ejecutar cada consulta de forma independiente para evitar que un fallo
+  // de una tabla rompa todo el dashboard (degradación elegante).
+  async function safeQuery(fn: () => Promise<{ data: any; error: any }>) {
+    try {
+      return await fn();
+    } catch (err) {
+      return { data: null, error: err instanceof Error ? err.message : "Error desconocido" };
+    }
   }
 
-  const tenantList = (tenants || []).map((t) => {
-    const tUsers = (profiles || []).filter((p) => p.tenant_id === t.id);
-    const tEvents = (events || []).filter((e) => e.tenant_id === t.id);
-    const tOrders = (orders || []).filter((o) => o.tenant_id === t.id);
+  const [
+    { data: tenants, error: tenantsErr },
+    { data: profiles },
+    { data: events },
+    { data: orders },
+  ] = await Promise.all([
+    safeQuery(() => admin.from("tenants").select("*").order("created_at", { ascending: false })),
+    safeQuery(() => admin.from("profiles").select("id, tenant_id, role")),
+    safeQuery(() => admin.from("events").select("id, tenant_id, is_active")),
+    safeQuery(() => admin.from("orders").select("id, tenant_id, status, total")),
+  ]);
+
+  const tenantsList = (tenants as any[]) || [];
+  const profilesList = (profiles as any[]) || [];
+  const eventsList = (events as any[]) || [];
+  const ordersList = (orders as any[]) || [];
+
+  if (tenantsErr) {
+    return { success: false, error: tenantsErr };
+  }
+
+  const tenantList = tenantsList.map((t) => {
+    const tUsers = profilesList.filter((p) => p.tenant_id === t.id);
+    const tEvents = eventsList.filter((e) => e.tenant_id === t.id);
+    const tOrders = ordersList.filter((o) => o.tenant_id === t.id);
     const paidOrders = tOrders.filter((o) => o.status === "paid");
     const revenue = paidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
     const commissionPct = Number(t.commission_percent ?? 5);
@@ -2142,8 +2147,8 @@ export async function getSuperAdminDashboardAction() {
     stats: {
       totalTenants: tenantList.length,
       activeTenants: tenantList.filter((t) => t.is_active).length,
-      totalUsers: (profiles || []).length,
-      totalEvents: (events || []).length,
+      totalUsers: profilesList.length,
+      totalEvents: eventsList.length,
       totalRevenue,
       totalCommission,
     },
