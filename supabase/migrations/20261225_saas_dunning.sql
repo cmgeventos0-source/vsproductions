@@ -1,4 +1,5 @@
 -- Fase 6: Dunning (Cobros Vencidos y Suspensión Automática)
+
 -- Función auxiliar para limpiar políticas de una tabla
 CREATE OR REPLACE FUNCTION public._drop_all_policies_on(tbl regclass) RETURNS void AS $$
 DECLARE
@@ -10,7 +11,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-
+-- Asegurar que exista tenant_invoices
 create table if not exists public.tenant_invoices (
   id uuid primary key default gen_random_uuid(),
   tenant_id uuid not null references public.tenants(id) on delete cascade,
@@ -24,7 +25,11 @@ create table if not exists public.tenant_invoices (
 
 alter table public.tenant_invoices enable row level security;
 
-PERFORM public._drop_all_policies_on('public.tenant_invoices');
+DO $$
+BEGIN
+  PERFORM public._drop_all_policies_on('public.tenant_invoices');
+END $$;
+
 create policy "tenant_invoices tenant scoped" on public.tenant_invoices
   for all
   using (
@@ -57,7 +62,11 @@ create table if not exists public.dunning_logs (
 
 alter table public.dunning_logs enable row level security;
 
-PERFORM public._drop_all_policies_on('public.dunning_logs');
+DO $$
+BEGIN
+  PERFORM public._drop_all_policies_on('public.dunning_logs');
+END $$;
+
 create policy "dunning_logs tenant scoped" on public.dunning_logs
   for all
   using (
