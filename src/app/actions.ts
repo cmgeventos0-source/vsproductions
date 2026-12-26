@@ -89,15 +89,19 @@ async function assertUserAccess(userId: string): Promise<boolean> {
 }
 
 export async function startImpersonationAction(tenantId: string) {
-  await requireSuperAdmin();
-  const cookieStore = await cookies();
-  cookieStore.set("impersonated_tenant_id", tenantId, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-  });
-  return { success: true };
+  try {
+    await requireSuperAdmin();
+    const cookieStore = await cookies();
+    cookieStore.set("impersonated_tenant_id", tenantId, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+    });
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Acceso denegado" };
+  }
 }
 
 export async function stopImpersonationAction() {
@@ -2115,7 +2119,7 @@ export async function getSuperAdminDashboardAction() {
   const ordersList = (orders as any[]) || [];
 
   if (tenantsErr) {
-    return { success: false, error: tenantsErr };
+    return { success: false, error: typeof tenantsErr === "string" ? tenantsErr : tenantsErr?.message || "Error al consultar empresas" };
   }
 
   const tenantList = tenantsList.map((t) => {
@@ -2308,53 +2312,57 @@ export async function deleteTenantAction(id: string) {
 }
 
 export async function getTenantDetailsAction(tenantId: string) {
-  await requireSuperAdmin();
-  const admin = createAdminClient();
+  try {
+    await requireSuperAdmin();
+    const admin = createAdminClient();
 
-  const [
-    { data: events, error: eventsErr },
-    { data: users, error: usersErr },
-    { data: paymentMethods, error: pmErr },
-    { data: invoices, error: invErr },
-    { data: featureFlags, error: ffErr },
-  ] = await Promise.all([
-    admin
-      .from("events")
-      .select("id, name, slug, is_active, created_at, category_id")
-      .eq("tenant_id", tenantId)
-      .order("created_at", { ascending: false }),
-    admin
-      .from("profiles")
-      .select("id, name, role, created_at")
-      .eq("tenant_id", tenantId)
-      .order("created_at", { ascending: false }),
-    admin
-      .from("payment_methods")
-      .select("*")
-      .eq("tenant_id", tenantId)
-      .order("created_at", { ascending: false }),
-    admin
-      .from("invoices")
-      .select("*")
-      .eq("tenant_id", tenantId)
-      .order("created_at", { ascending: false }),
-    admin
-      .from("feature_flags")
-      .select("*")
-      .eq("tenant_id", tenantId),
-  ]);
+    const [
+      { data: events, error: eventsErr },
+      { data: users, error: usersErr },
+      { data: paymentMethods, error: pmErr },
+      { data: invoices, error: invErr },
+      { data: featureFlags, error: ffErr },
+    ] = await Promise.all([
+      admin
+        .from("events")
+        .select("id, name, slug, is_active, created_at, category_id")
+        .eq("tenant_id", tenantId)
+        .order("created_at", { ascending: false }),
+      admin
+        .from("profiles")
+        .select("id, name, role, created_at")
+        .eq("tenant_id", tenantId)
+        .order("created_at", { ascending: false }),
+      admin
+        .from("payment_methods")
+        .select("*")
+        .eq("tenant_id", tenantId)
+        .order("created_at", { ascending: false }),
+      admin
+        .from("invoices")
+        .select("*")
+        .eq("tenant_id", tenantId)
+        .order("created_at", { ascending: false }),
+      admin
+        .from("feature_flags")
+        .select("*")
+        .eq("tenant_id", tenantId),
+    ]);
 
-  if (eventsErr) return { success: false, error: eventsErr.message };
-  if (usersErr) return { success: false, error: usersErr.message };
+    if (eventsErr) return { success: false, error: eventsErr.message };
+    if (usersErr) return { success: false, error: usersErr.message };
 
-  return {
-    success: true,
-    events: events || [],
-    users: users || [],
-    paymentMethods: pmErr ? [] : paymentMethods || [],
-    invoices: invErr ? [] : invoices || [],
-    featureFlags: ffErr ? [] : featureFlags || [],
-  };
+    return {
+      success: true,
+      events: events || [],
+      users: users || [],
+      paymentMethods: pmErr ? [] : paymentMethods || [],
+      invoices: invErr ? [] : invoices || [],
+      featureFlags: ffErr ? [] : featureFlags || [],
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Error cargando detalles de la empresa" };
+  }
 }
 
 export async function toggleEventStatusFromSuperAdminAction(eventId: string, isActive: boolean) {
@@ -2509,64 +2517,72 @@ export async function getAuditLogsAction(filters?: {
   limit?: number;
   offset?: number;
 }) {
-  await requireSuperAdmin();
-  const admin = createAdminClient();
+  try {
+    await requireSuperAdmin();
+    const admin = createAdminClient();
 
-  let query = admin
-    .from("audit_logs")
-    .select("*", { count: "exact" })
-    .order("created_at", { ascending: false });
+    let query = admin
+      .from("audit_logs")
+      .select("*", { count: "exact" })
+      .order("created_at", { ascending: false });
 
-  if (filters?.tenant_id) {
-    query = query.eq("tenant_id", filters.tenant_id);
-  }
-  if (filters?.action) {
-    query = query.ilike("action", `%${filters.action}%`);
-  }
-  if (filters?.user_id) {
-    query = query.eq("user_id", filters.user_id);
-  }
-  if (filters?.limit) {
-    query = query.limit(filters.limit);
-  }
-  if (filters?.offset) {
-    query = query.range(filters.offset, filters.offset + (filters.limit || 50) - 1);
-  }
+    if (filters?.tenant_id) {
+      query = query.eq("tenant_id", filters.tenant_id);
+    }
+    if (filters?.action) {
+      query = query.ilike("action", `%${filters.action}%`);
+    }
+    if (filters?.user_id) {
+      query = query.eq("user_id", filters.user_id);
+    }
+    if (filters?.limit) {
+      query = query.limit(filters.limit);
+    }
+    if (filters?.offset) {
+      query = query.range(filters.offset, filters.offset + (filters.limit || 50) - 1);
+    }
 
-  const { data, error, count } = await query;
+    const { data, error, count } = await query;
 
-  if (error) return { success: false, error: error.message };
-  return { success: true, data: data || [], count: count || 0 };
+    if (error) return { success: false, error: error.message };
+    return { success: true, data: data || [], count: count || 0 };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Error cargando auditoría" };
+  }
 }
 
 export async function getUsageStatsAction(tenantId?: string) {
-  await requireSuperAdmin();
-  const admin = createAdminClient();
+  try {
+    await requireSuperAdmin();
+    const admin = createAdminClient();
 
-  let query = admin
-    .from("usage_logs")
-    .select("tenant_id, feature_name, usage_count")
-    .order("tenant_id, feature_name");
+    let query = admin
+      .from("usage_logs")
+      .select("tenant_id, feature_name, usage_count")
+      .order("tenant_id, feature_name");
 
-  if (tenantId) {
-    query = query.eq("tenant_id", tenantId);
+    if (tenantId) {
+      query = query.eq("tenant_id", tenantId);
+    }
+
+    const { data, error } = await query;
+
+    if (error) return { success: false, error: error.message };
+
+    // Agrupar por tenant_id y feature_name, sumando usage_count
+    const stats: Record<string, Record<string, number>> = {};
+    (data || []).forEach((row: any) => {
+      const tid = row.tenant_id;
+      const fname = row.feature_name;
+      const count = row.usage_count || 0;
+      if (!stats[tid]) stats[tid] = {};
+      stats[tid][fname] = (stats[tid][fname] || 0) + count;
+    });
+
+    return { success: true, stats };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Error cargando estadísticas de uso" };
   }
-
-  const { data, error } = await query;
-
-  if (error) return { success: false, error: error.message };
-
-  // Agrupar por tenant_id y feature_name, sumando usage_count
-  const stats: Record<string, Record<string, number>> = {};
-  (data || []).forEach((row: any) => {
-    const tid = row.tenant_id;
-    const fname = row.feature_name;
-    const count = row.usage_count || 0;
-    if (!stats[tid]) stats[tid] = {};
-    stats[tid][fname] = (stats[tid][fname] || 0) + count;
-  });
-
-  return { success: true, stats };
 }
 
 export async function createAnnouncementAction(data: {
@@ -2632,24 +2648,27 @@ export async function deleteAnnouncementAction(id: string) {
 }
 
 export async function getAnnouncementsAction(activeOnly = false) {
-  await requireAdmin();
-  const admin = createAdminClient();
-  const actor = await requireAuth();
+  try {
+    const actor = await requireAdmin();
+    const admin = createAdminClient();
 
-  let query = admin.from("global_announcements").select("*").order("created_at", { ascending: false });
+    let query = admin.from("global_announcements").select("*").order("created_at", { ascending: false });
 
-  if (actor.role !== "super_admin" && actor.tenant_id) {
-    query = query.or(`target_tenant_id.is.null,target_tenant_id.eq.${actor.tenant_id}`);
+    if (actor.role !== "super_admin" && actor.tenant_id) {
+      query = query.or(`target_tenant_id.is.null,target_tenant_id.eq.${actor.tenant_id}`);
+    }
+
+    if (activeOnly) {
+      const now = new Date().toISOString();
+      query = query.eq("is_active", true).lte("starts_at", now).or("ends_at.is.null,ends_at.gt." + now);
+    }
+
+    const { data, error } = await query;
+    if (error) return { success: false, error: error.message };
+    return { success: true, data: data || [] };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Error cargando anuncios" };
   }
-
-  if (activeOnly) {
-    const now = new Date().toISOString();
-    query = query.eq("is_active", true).lte("starts_at", now).or("ends_at.is.null,ends_at.gt." + now);
-  }
-
-  const { data, error } = await query;
-  if (error) return { success: false, error: error.message };
-  return { success: true, data: data || [] };
 }
 
 export async function createTicketAction(data: {
@@ -2715,30 +2734,33 @@ export async function getTicketsAction(filters?: {
   limit?: number;
   offset?: number;
 }) {
-  await requireAdmin();
-  const admin = createAdminClient();
+  try {
+    const actor = await requireAdmin();
+    const admin = createAdminClient();
 
-  const actor = await requireAuth();
-  let query = admin
-    .from("support_tickets")
-    .select("*", { count: "exact" })
-    .order("created_at", { ascending: false });
+    let query = admin
+      .from("support_tickets")
+      .select("*", { count: "exact" })
+      .order("created_at", { ascending: false });
 
-  if (actor.role !== "super_admin" && actor.tenant_id) {
-    query = query.eq("tenant_id", actor.tenant_id);
+    if (actor.role !== "super_admin" && actor.tenant_id) {
+      query = query.eq("tenant_id", actor.tenant_id);
+    }
+
+    if (filters?.tenant_id) query = query.eq("tenant_id", filters.tenant_id);
+    if (filters?.status) query = query.eq("status", filters.status);
+    if (filters?.category) query = query.eq("category", filters.category);
+    if (filters?.limit) query = query.limit(filters.limit);
+    if (filters?.offset) {
+      query = query.range(filters.offset, filters.offset + (filters.limit || 50) - 1);
+    }
+
+    const { data, error, count } = await query;
+    if (error) return { success: false, error: error.message };
+    return { success: true, data: data || [], count: count || 0 };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Error cargando tickets" };
   }
-
-  if (filters?.tenant_id) query = query.eq("tenant_id", filters.tenant_id);
-  if (filters?.status) query = query.eq("status", filters.status);
-  if (filters?.category) query = query.eq("category", filters.category);
-  if (filters?.limit) query = query.limit(filters.limit);
-  if (filters?.offset) {
-    query = query.range(filters.offset, filters.offset + (filters.limit || 50) - 1);
-  }
-
-  const { data, error, count } = await query;
-  if (error) return { success: false, error: error.message };
-  return { success: true, data: data || [], count: count || 0 };
 }
 
 // ============================================================================
@@ -2846,43 +2868,47 @@ export async function runDunningCheckAction(graceDays = 7) {
 }
 
 export async function getDunningOverviewAction() {
-  await requireSuperAdmin();
-  const admin = createAdminClient();
+  try {
+    await requireSuperAdmin();
+    const admin = createAdminClient();
 
-  const [
-    { data: overdueInvoices, error: invErr },
-    { data: atRiskTenants, error: tenErr },
-    { data: logs, error: logErr },
-  ] = await Promise.all([
-    admin
-      .from("tenant_invoices")
-      .select("*, tenant:tenants(name, slug)")
-      .in("status", ["pending", "overdue"])
-      .order("due_date", { ascending: true }),
-    admin
-      .from("tenants")
-      .select("id, name, slug, plan, subscription_status, dunning_status, grace_period_until, suspended_reason, is_active")
-      .neq("dunning_status", "none"),
-    admin
-      .from("dunning_logs")
-      .select("*, tenant:tenants(name)")
-      .order("created_at", { ascending: false })
-      .limit(50),
-  ]);
+    const [
+      { data: overdueInvoices, error: invErr },
+      { data: atRiskTenants, error: tenErr },
+      { data: logs, error: logErr },
+    ] = await Promise.all([
+      admin
+        .from("tenant_invoices")
+        .select("*, tenant:tenants(name, slug)")
+        .in("status", ["pending", "overdue"])
+        .order("due_date", { ascending: true }),
+      admin
+        .from("tenants")
+        .select("id, name, slug, plan, subscription_status, dunning_status, grace_period_until, suspended_reason, is_active")
+        .neq("dunning_status", "none"),
+      admin
+        .from("dunning_logs")
+        .select("*, tenant:tenants(name)")
+        .order("created_at", { ascending: false })
+        .limit(50),
+    ]);
 
-  if (invErr || tenErr || logErr) {
+    if (invErr || tenErr || logErr) {
+      return {
+        success: false,
+        error: invErr?.message || tenErr?.message || logErr?.message,
+      };
+    }
+
     return {
-      success: false,
-      error: invErr?.message || tenErr?.message || logErr?.message,
+      success: true,
+      overdueInvoices: overdueInvoices || [],
+      atRiskTenants: atRiskTenants || [],
+      logs: logs || [],
     };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Error cargando cobros" };
   }
-
-  return {
-    success: true,
-    overdueInvoices: overdueInvoices || [],
-    atRiskTenants: atRiskTenants || [],
-    logs: logs || [],
-  };
 }
 
 export async function reactivateTenantAction(tenantId: string) {
