@@ -1,4 +1,15 @@
 -- Fase 6: Dunning (Cobros Vencidos y Suspensión Automática)
+-- Función auxiliar para limpiar políticas de una tabla
+CREATE OR REPLACE FUNCTION public._drop_all_policies_on(tbl regclass) RETURNS void AS $$
+DECLARE
+  pol RECORD;
+BEGIN
+  FOR pol IN SELECT policyname FROM pg_policies WHERE tablename = tbl::text AND schemaname = 'public' LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON %s', pol.policyname, tbl);
+  END LOOP;
+END;
+$$ LANGUAGE plpgsql;
+
 
 create table if not exists public.tenant_invoices (
   id uuid primary key default gen_random_uuid(),
@@ -13,7 +24,7 @@ create table if not exists public.tenant_invoices (
 
 alter table public.tenant_invoices enable row level security;
 
-drop policy if exists "tenant_invoices tenant scoped" on public.tenant_invoices;
+PERFORM public._drop_all_policies_on('public.tenant_invoices');
 create policy "tenant_invoices tenant scoped" on public.tenant_invoices
   for all
   using (
@@ -46,7 +57,7 @@ create table if not exists public.dunning_logs (
 
 alter table public.dunning_logs enable row level security;
 
-drop policy if exists "dunning_logs tenant scoped" on public.dunning_logs;
+PERFORM public._drop_all_policies_on('public.dunning_logs');
 create policy "dunning_logs tenant scoped" on public.dunning_logs
   for all
   using (
@@ -60,3 +71,6 @@ create policy "dunning_logs tenant scoped" on public.dunning_logs
 
 create index if not exists idx_dunning_logs_tenant_id on public.dunning_logs(tenant_id);
 create index if not exists idx_dunning_logs_created_at on public.dunning_logs(created_at desc);
+
+-- Limpiar función auxiliar
+DROP FUNCTION IF EXISTS public._drop_all_policies_on(regclass);
