@@ -2099,10 +2099,10 @@ export async function getSuperAdminDashboardAction() {
     { data: events },
     { data: orders },
   ] = await Promise.all([
-    safeQuery(() => admin.from("tenants").select("*").order("created_at", { ascending: false })),
-    safeQuery(() => admin.from("profiles").select("id, tenant_id, role")),
-    safeQuery(() => admin.from("events").select("id, tenant_id, is_active")),
-    safeQuery(() => admin.from("orders").select("id, tenant_id, status, total")),
+    safeQuery(async () => await admin.from("tenants").select("*").order("created_at", { ascending: false })),
+    safeQuery(async () => await admin.from("profiles").select("id, tenant_id, role")),
+    safeQuery(async () => await admin.from("events").select("id, tenant_id, is_active")),
+    safeQuery(async () => await admin.from("orders").select("id, tenant_id, status, total")),
   ]);
 
   const tenantsList = (tenants as any[]) || [];
