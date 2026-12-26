@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { NextResponse, type NextRequest } from "next/server";
 
 const protectedRoutes = [
@@ -67,7 +68,8 @@ export async function middleware(request: NextRequest) {
     }
 
     if (pathname.startsWith("/admin")) {
-      const { data: profile } = await supabase
+      const admin = createAdminClient();
+      const { data: profile } = await admin
         .from("profiles")
         .select("role")
         .eq("id", userId)
@@ -79,7 +81,8 @@ export async function middleware(request: NextRequest) {
     }
 
     if (pathname.startsWith("/super-admin")) {
-      const { data: profile } = await supabase
+      const admin = createAdminClient();
+      const { data: profile } = await admin
         .from("profiles")
         .select("role")
         .eq("id", userId)
