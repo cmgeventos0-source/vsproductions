@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import EventCard from "../components/EventCard";
 import { Hero3DBackground } from "../components/Hero3DBackground";
 import type { Event, Category } from "@/lib/types";
@@ -29,14 +29,14 @@ export default async function Home() {
   let events: any[] = [];
 
   try {
-    const supabase = await createClient();
+    const supabase = createAdminClient();
 
     const [catRes, evRes] = await Promise.all([
       supabase.from("categories").select("id, name, slug, icon").order("sort_order"),
       supabase
         .from("events")
-        .select("id, slug, name, description, image_url, sale_mode, status, created_at, category_id, venue_id")
-        .eq("status", "published")
+        .select("id, slug, name, description, image_url, sale_mode, status, is_active, created_at, category_id, venue_id")
+        .or("status.eq.published,is_active.eq.true")
         .order("created_at", { ascending: false })
         .limit(8),
     ]);

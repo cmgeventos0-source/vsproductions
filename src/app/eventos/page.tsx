@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import EventCard from "../../components/EventCard";
 import Filters from "../../components/Filters";
 import type { Event } from "@/lib/types";
@@ -10,13 +10,17 @@ export const metadata = { title: "Eventos" };
 
 export default async function EventosPage({ searchParams }: { searchParams: Promise<{ q?: string; categoria?: string; ciudad?: string }> }) {
   const { q, categoria, ciudad } = await searchParams;
-  const supabase = await createClient();
+  const supabase = createAdminClient();
   let events: Event[] = [];
   let categories: any[] = [];
   let venues: any[] = [];
 
   try {
-    let query = supabase.from("events").select("id, slug, name, description, image_url, sale_mode, status, created_at, category_id, venue_id").eq("status", "published").order("created_at", { ascending: false });
+    let query = supabase
+      .from("events")
+      .select("id, slug, name, description, image_url, sale_mode, status, is_active, created_at, category_id, venue_id")
+      .or("status.eq.published,is_active.eq.true")
+      .order("created_at", { ascending: false });
     if (categoria) {
       const { data: cat } = await supabase.from("categories").select("id").eq("slug", categoria).maybeSingle();
       if (cat) query = query.eq("category_id", cat.id);

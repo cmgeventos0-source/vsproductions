@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import PurchasePanel from "../../../components/PurchasePanel";
 import type { Event, Seat } from "@/lib/types";
 import { formatPromoEnd } from "@/lib/format";
@@ -12,7 +12,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const supabase = await createClient();
+  const supabase = createAdminClient();
   const { data: event } = await supabase
     .from("events")
     .select("name, description, image_url, venue_id")
@@ -51,7 +51,7 @@ export default async function EventoDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const supabase = await createClient();
+  const supabase = createAdminClient();
 
   const { data: event } = await supabase
     .from("events")
