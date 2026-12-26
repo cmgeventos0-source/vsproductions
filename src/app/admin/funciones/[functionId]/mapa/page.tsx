@@ -151,26 +151,15 @@ export default function MapEditorPage() {
     if (!functionId) return;
     (async () => {
       try {
-        const supabase = createClient();
-        const { data } = await supabase
-          .from("event_functions")
-          .select("id, event_id, name, starts_at, doors_open_at, sales_start_at, sales_end_at, is_active")
-          .eq("id", functionId)
-          .maybeSingle();
-
-        if (data) {
-          let event = null;
-          if (data.event_id) {
-            const { data: ev } = await supabase.from("events").select("id, name, slug").eq("id", data.event_id).maybeSingle();
-            event = ev;
-          }
-          const fn = { ...data, event, zones: [] };
-          setFn(fn as unknown as FunctionRow);
-
-          const { data: zones } = await supabase.from("zones").select("*").eq("function_id", functionId);
-          const sorted = [...(zones ?? [])].sort((a: Zone, b: Zone) => a.sort_order - b.sort_order);
+        const { getMapEditorDataAction } = await import("../../../../actions-admin-panel");
+        const res = await getMapEditorDataAction(functionId);
+        if (res.success && res.fn) {
+          setFn(res.fn as unknown as FunctionRow);
+          const sorted = [...(res.zones ?? [])].sort((a: Zone, b: Zone) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
           setZones(sorted);
           if (sorted.length > 0) setActiveZoneId(sorted[0].id);
+        } else {
+          console.error("Error loading function map data:", res.error);
         }
       } catch (err) {
         console.error("Error loading function map data:", err);

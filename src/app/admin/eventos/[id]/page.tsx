@@ -4,6 +4,13 @@ import { useState, useEffect, use } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { uploadImageAction, resetEventAction } from "../../../actions";
+import {
+  getEventEditorDataAction,
+  updateEventAction,
+  createFunctionAction,
+  updateFunctionAction,
+  deleteFunctionAction,
+} from "../../../actions-admin-panel";
 import type { Event, EventFunction, Zone } from "@/lib/types";
 
 export default function EditEventPage({
@@ -49,21 +56,15 @@ export default function EditEventPage({
   // Load event and related data
   useEffect(() => {
     async function load() {
-      const { data: ev } = await supabase
-        .from("events")
-        .select("*")
-        .eq("id", id)
-        .single();
-      if (ev) setEvent(ev);
-      const { data: cat } = await supabase.from("categories").select("*");
-      const { data: ven } = await supabase.from("venues").select("*");
-      setCategories(cat ?? []);
-      setVenues(ven ?? []);
-      const { data: funcs } = await supabase
-        .from("event_functions")
-        .select("*, zones(*)")
-        .eq("event_id", id);
-      setFunctions(funcs ?? []);
+      const res = await getEventEditorDataAction(id);
+      if (!res.success) {
+        alert("Error cargando evento: " + res.error);
+        return;
+      }
+      if (res.event) setEvent(res.event);
+      setCategories(res.categories ?? []);
+      setVenues(res.venues ?? []);
+      setFunctions(res.functions ?? []);
     }
     load();
   }, [id]);
@@ -110,9 +111,9 @@ export default function EditEventPage({
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!event) return;
-    const updatePayload: any = {
-      name: name,
-      slug: slug,
+    const res = await updateEventAction(id, {
+      name,
+      slug,
       category_id: categoryId || null,
       venue_id: venueId || null,
       description: description || null,
@@ -120,21 +121,17 @@ export default function EditEventPage({
       sale_mode: saleMode,
       allows_minors: allowsMinors,
       max_minors_per_adult: maxMinorsPerAdult || 2,
-    };
+    });
 
-    let { error } = await supabase.from("events").update(updatePayload).eq("id", id);
-    if (error && (error.message.includes("allows_minors") || error.code === "PGRST204")) {
-      delete updatePayload.allows_minors;
-      delete updatePayload.max_minors_per_adult;
-      const fallback = await supabase.from("events").update(updatePayload).eq("id", id);
-      error = fallback.error;
-    }
-
-    if (error) {
-      alert("Error al guardar evento: " + error.message);
+    if (!res.success) {
+      alert("Error al guardar evento: " + res.error);
       return;
     }
-    router.push("/admin");
+    const match = typeof window !== "undefined"
+      ? window.location.pathname.match(/^\/admin\/([^/]+)\/eventos\//)
+      : null;
+    const tenantSlug = match?.[1] && match[1] !== "eventos" ? match[1] : null;
+    router.push(tenantSlug ? `/admin/${tenantSlug}` : "/admin");
   };
 
 function toLocalDatetimeInputString(dateStrOrObj: string | Date | null | undefined): string {
@@ -162,43 +159,32 @@ function toIsoStringFromInput(inputVal: string | null | undefined): string | nul
       return;
     }
 
-    const { data, error } = await supabase.from("event_functions").insert({
-      event_id: id,
+    const res = await createFunctionAction(id, {
       name: newFunction.name || null,
       starts_at: toIsoStringFromInput(newFunction.starts_at),
       doors_open_at: toIsoStringFromInput(newFunction.doors_open_at),
       sales_start_at: toIsoStringFromInput(newFunction.sales_start_at),
       sales_end_at: toIsoStringFromInput(newFunction.sales_end_at),
-      is_active: true,
-    }).select().single();
+    });
 
-    if (error) {
-      alert("Error al crear función: " + error.message);
+    if (!res.success) {
+      alert("Error al crear función: " + res.error);
       return;
     }
 
-    const { data: refreshed } = await supabase
-      .from("event_functions")
-      .select("*")
-      .eq("event_id", id);
-
-    setFunctions(refreshed ?? []);
+    setFunctions(res.functions ?? []);
     setNewFunction({ name: "", starts_at: "", doors_open_at: "", sales_start_at: "", sales_end_at: "" });
   };
 
   // Delete a function
   const handleDeleteFunction = async (funcId: string) => {
     if (!window.confirm("¿Estás seguro de eliminar esta función?")) return;
-    const { error } = await supabase.from("event_functions").delete().eq("id", funcId);
-    if (error) {
-      alert("Error al eliminar función: " + error.message);
+    const res = await deleteFunctionAction(funcId);
+    if (!res.success) {
+      alert("Error al eliminar función: " + res.error);
       return;
     }
-    const { data: refreshed } = await supabase
-      .from("event_functions")
-      .select("*")
-      .eq("event_id", id);
-    setFunctions(refreshed ?? []);
+    setFunctions(res.functions ?? []);
   };
 
   // Open edit modal for a function
@@ -221,22 +207,18 @@ function toIsoStringFromInput(inputVal: string | null | undefined): string | nul
       return;
     }
 
-    const { error } = await supabase.from("event_functions").update({
+    const res = await updateFunctionAction(editingFunctionId, {
       name: editName || null,
       starts_at: toIsoStringFromInput(editStartsAt),
       doors_open_at: toIsoStringFromInput(editDoorsOpenAt),
       sales_start_at: toIsoStringFromInput(editSalesStartAt),
       sales_end_at: toIsoStringFromInput(editSalesEndAt),
-    }).eq("id", editingFunctionId);
-    if (error) {
-      alert("Error al actualizar función: " + error.message);
+    });
+    if (!res.success) {
+      alert("Error al actualizar función: " + res.error);
       return;
     }
-    const { data: refreshed } = await supabase
-      .from("event_functions")
-      .select("*")
-      .eq("event_id", id);
-    setFunctions(refreshed ?? []);
+    setFunctions(res.functions ?? []);
     setEditingFunctionId(null);
   };
 

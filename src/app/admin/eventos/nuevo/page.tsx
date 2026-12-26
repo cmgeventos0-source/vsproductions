@@ -25,10 +25,10 @@ export default function NewEventPage() {
 
   useEffect(() => {
     async function load() {
-      const { data: cat } = await supabase.from("categories").select("*");
-      const { data: venue } = await supabase.from("venues").select("*");
-      setCategories(cat ?? []);
-      setVenues(venue ?? []);
+      const { getAdminCatalogsAction } = await import("../../../actions-admin-panel");
+      const res = await getAdminCatalogsAction();
+      setCategories(res.categories ?? []);
+      setVenues(res.venues ?? []);
       setLoading(false);
     }
     load();

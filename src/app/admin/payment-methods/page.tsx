@@ -236,20 +236,13 @@ export default function AdminPaymentMethodsPage() {
   }
 
   async function verifyAdmin() {
-    const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
+    const { getCurrentAdminProfileAction } = await import('../../actions-admin-panel');
+    const res = await getCurrentAdminProfileAction();
+    if (!res.success || !res.profile) {
       setError('Debes iniciar sesión como administrador para ver esta página.');
       return false;
     }
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single();
-    if (profile?.role !== 'super_admin') {
+    if (res.profile.role !== 'super_admin') {
       setError('Solo el Super Admin puede gestionar los métodos de pago desde el Panel SaaS.');
       return false;
     }

@@ -35,12 +35,9 @@ export default function AdminCategoriasPage() {
 
   async function load() {
     setLoading(true);
-    const supabase = createClient();
-    const { data } = await supabase
-      .from("categories")
-      .select("*")
-      .order("sort_order");
-    setCategories(data ?? []);
+    const { getAdminCatalogsAction } = await import("../../actions-admin-panel");
+    const res = await getAdminCatalogsAction();
+    setCategories(res.categories ?? []);
     setLoading(false);
   }
 

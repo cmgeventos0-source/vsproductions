@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from '@/lib/supabase/client'
 import { formatCOP, formatDateTime } from "@/lib/format";
 import { regenerateTicketsAction, resendTicketsEmailAction, cancelSaleAction, deleteOrderAction } from "../../actions";
+import { getAdminBoletasEventsAction, getAdminBoletasByEventAction } from "../../actions-admin-panel";
 import type { Order, Ticket, Event, EventFunction, Zone } from "@/lib/types";
 import TicketQR from "../../../components/TicketQR";
 import QRCode from "qrcode";
@@ -24,12 +25,12 @@ export default function AdminBoletasPage() {
 
   useEffect(() => {
     (async () => {
-      const supabase = createClient();
-      const { data } = await supabase
-        .from("events")
-        .select("id, slug, name, description, image_url, sale_mode, status, created_at, category_id, venue_id")
-        .order("created_at", { ascending: false });
-      setEvents((data ?? []) as any);
+      const match = typeof window !== "undefined"
+        ? window.location.pathname.match(/^\/admin\/([^/]+)\/boletas/)
+        : null;
+      const tenantSlug = match?.[1] && match[1] !== "boletas" ? match[1] : null;
+      const res = await getAdminBoletasEventsAction(tenantSlug);
+      setEvents((res.events ?? []) as any);
     })();
   }, []);
 
@@ -37,90 +38,8 @@ export default function AdminBoletasPage() {
     const eid = eventId || selectedEventId;
     if (!eid) return;
     setLoading(true);
-    const supabase = createClient();
-
-    const { data: functions } = await supabase
-      .from("event_functions")
-      .select("id")
-      .eq("event_id", eid);
-    const functionIds = (functions ?? []).map((f) => f.id);
-
-    let query = supabase
-      .from("orders")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (functionIds.length > 0) {
-      const { data: orderItems } = await supabase
-        .from("order_items")
-        .select("order_id")
-        .in("function_id", functionIds);
-      const orderIds = [...new Set((orderItems ?? []).map((i) => i.order_id))];
-      if (orderIds.length > 0) {
-        query = query.in("id", orderIds);
-      } else {
-        setOrders([]);
-        setLoading(false);
-        return;
-      }
-    } else {
-      setOrders([]);
-      setLoading(false);
-      return;
-    }
-
-    const { data: orderRows } = await query.limit(100);
-    if (!orderRows || orderRows.length === 0) {
-      setOrders([]);
-      setLoading(false);
-      return;
-    }
-
-    const { data: tickets } = await supabase
-      .from("tickets")
-      .select("*")
-      .in("order_id", orderRows.map((o) => o.id));
-
-    if (tickets && tickets.length > 0) {
-      const zoneIds = Array.from(new Set(tickets.map((t) => t.zone_id).filter(Boolean)));
-      const seatIds = Array.from(new Set(tickets.map((t) => t.seat_id).filter(Boolean)));
-      const functionIds = Array.from(new Set(tickets.map((t) => t.function_id).filter(Boolean)));
-
-      const [zoneRes, seatRes, funcRes] = await Promise.all([
-        zoneIds.length ? supabase.from("zones").select("id, name, color").in("id", zoneIds) : Promise.resolve({ data: [] }),
-        seatIds.length ? supabase.from("seats").select("id, row_name, number").in("id", seatIds) : Promise.resolve({ data: [] }),
-        functionIds.length ? supabase.from("event_functions").select("id, name, starts_at, event_id").in("id", functionIds) : Promise.resolve({ data: [] }),
-      ]);
-
-      const eventIds = Array.from(new Set((funcRes.data || []).map((f: any) => f.event_id).filter(Boolean)));
-      const { data: events } = eventIds.length ? await supabase.from("events").select("id, name").in("id", eventIds) : { data: [] };
-
-      const zoneMap = new Map((zoneRes.data || []).map((z: any) => [z.id, z]));
-      const seatMap = new Map((seatRes.data || []).map((s: any) => [s.id, s]));
-      const funcMap = new Map((funcRes.data || []).map((f: any) => [f.id, f]));
-      const eventMap = new Map((events || []).map((e: any) => [e.id, e]));
-
-      for (const ticket of tickets) {
-        (ticket as any).zone = zoneMap.get(ticket.zone_id) || null;
-        (ticket as any).seat = seatMap.get(ticket.seat_id) || null;
-        const fn = funcMap.get(ticket.function_id) || null;
-        (ticket as any).function = fn ? { ...fn, event: fn.event_id ? eventMap.get(fn.event_id) || null : null } : null;
-      }
-    }
-
-    const ticketsByOrder = new Map<string, Ticket[]>();
-    for (const t of tickets ?? []) {
-      const list = ticketsByOrder.get(t.order_id) ?? [];
-      list.push(t);
-      ticketsByOrder.set(t.order_id, list);
-    }
-
-    setOrders(
-      orderRows.map((o) => ({
-        ...o,
-        tickets: ticketsByOrder.get(o.id) ?? [],
-      }))
-    );
+    const res = await getAdminBoletasByEventAction(eid);
+    setOrders((res.orders ?? []) as OrderRow[]);
     setLoading(false);
   }
 

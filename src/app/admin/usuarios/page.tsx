@@ -70,9 +70,9 @@ export default function AdminUsuariosPage() {
   }
 
   async function loadTenants() {
-    const supabase = createClient();
-    const { data } = await supabase.from("tenants").select("id, name, slug").order("name");
-    if (data) setTenants(data);
+    const { getAdminTenantsListAction } = await import("../../actions-admin-panel");
+    const res = await getAdminTenantsListAction();
+    if (res.success && res.tenants) setTenants(res.tenants);
   }
 
   const showToast = (msg: string) => {

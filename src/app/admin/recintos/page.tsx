@@ -34,9 +34,9 @@ export default function AdminRecintosPage() {
 
   async function load() {
     setLoading(true);
-    const supabase = createClient();
-    const { data } = await supabase.from("venues").select("*").order("name");
-    setVenues(data ?? []);
+    const { getAdminCatalogsAction } = await import("../../actions-admin-panel");
+    const res = await getAdminCatalogsAction();
+    setVenues(res.venues ?? []);
     setLoading(false);
   }
 
