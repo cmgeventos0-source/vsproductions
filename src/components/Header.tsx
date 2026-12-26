@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { signOut } from "../app/auth-actions";
 
 export default async function Header() {
@@ -12,7 +13,8 @@ export default async function Header() {
     user = data?.user ?? null;
 
     if (user) {
-      const { data: profile } = await supabase
+      const admin = createAdminClient();
+      const { data: profile } = await admin
         .from("profiles")
         .select("role")
         .eq("id", user.id)

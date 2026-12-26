@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 
@@ -24,7 +25,10 @@ export async function requireAuth(): Promise<AuthenticatedUser> {
     throw new Error("No autenticado. Debes iniciar sesión para continuar.");
   }
 
-  const { data: profile } = await supabase
+  // Consultar el perfil por el user.id ya verificado por Supabase Auth
+  // (evita bloqueos o recursión infinita si las políticas RLS de profiles son restrictivas)
+  const admin = createAdminClient();
+  const { data: profile } = await admin
     .from("profiles")
     .select("role, tenant_id")
     .eq("id", user.id)
