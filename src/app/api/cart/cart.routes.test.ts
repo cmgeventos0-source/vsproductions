@@ -1,3 +1,4 @@
+/** @jest-environment node */
 import { POST as getCartRoute } from '@/app/api/cart/route';
 import { POST as addItemRoute } from '@/app/api/cart/add/route';
 import { PUT as updateItemRoute, DELETE as deleteItemRoute } from '@/app/api/cart/items/route';

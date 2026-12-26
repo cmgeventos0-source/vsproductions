@@ -3,21 +3,67 @@ import { createClient } from '@supabase/supabase-js';
 
 jest.mock('@supabase/supabase-js');
 
+// Crea un mock de cadena de Supabase encadenable y awaitable.
+// Cada from(tabla) devuelve una chain independiente. mockResolvedValue encola
+// valores que se consumen en orden con cada .single() o await de la chain.
+function createMockChain(initialValue: any = { data: null, error: null }) {
+  const queue: any[] = [];
+  const chain: any = {
+    select: jest.fn().mockReturnThis(),
+    insert: jest.fn().mockReturnThis(),
+    update: jest.fn().mockReturnThis(),
+    delete: jest.fn().mockReturnThis(),
+    eq: jest.fn().mockReturnThis(),
+    order: jest.fn().mockReturnThis(),
+    single: function () {
+      const val = queue.length > 0 ? queue.shift() : initialValue;
+      return Promise.resolve(val);
+    },
+    mockResolvedValue: function (val: any) {
+      queue.push(val);
+      return chain;
+    },
+    mockResolvedValueOnce: function (val: any) {
+      queue.push(val);
+      return chain;
+    },
+    then: jest.fn((onFulfilled: any) => {
+      const val = queue.length > 0 ? queue.shift() : initialValue;
+      return onFulfilled(val);
+    }),
+    mockResolvedValue: function (val: any) {
+      queue.push(val);
+      return this;
+    },
+    mockResolvedValueOnce: function (val: any) {
+      queue.push(val);
+      return this;
+    },
+  };
+  chain.single.mockResolvedValue = function (val: any) {
+    queue.push(val);
+    return chain;
+  };
+  return chain;
+}
+
+function createMockSupabase() {
+  const chains = new Map<string, any>();
+  return {
+    from: jest.fn((table: string) => {
+      if (!chains.has(table)) {
+        chains.set(table, createMockChain());
+      }
+      return chains.get(table);
+    }),
+  };
+}
+
 describe('FavoritesService', () => {
   let mockSupabase: any;
 
   beforeEach(() => {
-    mockSupabase = {
-      from: jest.fn().mockReturnValue({
-        select: jest.fn().mockReturnThis(),
-        insert: jest.fn().mockReturnThis(),
-        delete: jest.fn().mockReturnThis(),
-        eq: jest.fn().mockReturnThis(),
-        order: jest.fn().mockReturnThis(),
-        single: jest.fn(),
-      }),
-    };
-
+    mockSupabase = createMockSupabase();
     (createClient as jest.Mock).mockReturnValue(mockSupabase);
   });
 
@@ -145,16 +191,7 @@ describe('ReferralService', () => {
   let mockSupabase: any;
 
   beforeEach(() => {
-    mockSupabase = {
-      from: jest.fn().mockReturnValue({
-        select: jest.fn().mockReturnThis(),
-        insert: jest.fn().mockReturnThis(),
-        update: jest.fn().mockReturnThis(),
-        eq: jest.fn().mockReturnThis(),
-        order: jest.fn().mockReturnThis(),
-        single: jest.fn(),
-      }),
-    };
+    mockSupabase = createMockSupabase();
 
     (createClient as jest.Mock).mockReturnValue(mockSupabase);
   });

@@ -1,7 +1,13 @@
 import { requireAuth, requireAdmin, requireCronSecret } from "@/lib/auth-guards";
 import { createClient } from "@/lib/supabase/server";
+import { cookies } from "next/headers";
 
 jest.mock("@/lib/supabase/server");
+jest.mock("next/headers", () => ({
+  cookies: jest.fn().mockResolvedValue({
+    get: jest.fn().mockReturnValue(undefined),
+  }),
+}));
 
 describe("Auth Guards", () => {
   let mockSupabase: any;
