@@ -1763,6 +1763,228 @@ export async function deleteVenueAction(id: string) {
   return { success: true };
 }
 
+export async function getAdminDashboardDataAction(tenantSlug?: string | null) {
+  try {
+    const actor = await requireAdmin();
+    const admin = createAdminClient();
+
+    // Resolver tenant_id de forma segura:
+    // - admin normal: siempre su propio tenant_id
+    // - super_admin: tenant del slug de la URL o actor.tenant_id
+    let resolvedTenantId: string | null = actor.tenant_id || null;
+    if (actor.role === "super_admin" && tenantSlug) {
+      const { data: slugTenant } = await admin
+        .from("tenants")
+        .select("id")
+        .eq("slug", tenantSlug)
+        .maybeSingle();
+      if (slugTenant?.id) {
+        resolvedTenantId = slugTenant.id;
+      }
+    }
+
+    // 1. Órdenes pendientes manuales (excluyendo wompi y mercadopago)
+    let pendingQuery = admin
+      .from("orders")
+      .select("id, customer_name, customer_phone, total, payment_method, receipt_url, created_at, status, tenant_id")
+      .eq("status", "pending")
+      .not("payment_method", "in", '("mercadopago","wompi")')
+      .order("created_at", { ascending: false });
+    if (resolvedTenantId) pendingQuery = pendingQuery.eq("tenant_id", resolvedTenantId);
+    const { data: orders } = await pendingQuery;
+
+    let pendingPayments: any[] = [];
+    if (orders && orders.length > 0) {
+      const orderIds = orders.map((o: any) => o.id);
+      const { data: orderItems } = await admin
+        .from("order_items")
+        .select("order_id, quantity, function_id")
+        .in("order_id", orderIds);
+
+      const functionIds = Array.from(new Set((orderItems || []).map((oi: any) => oi.function_id).filter(Boolean)));
+      const { data: functions } = functionIds.length
+        ? await admin.from("event_functions").select("id, name, event_id").in("id", functionIds)
+        : { data: [] };
+
+      const eventIds = Array.from(new Set((functions || []).map((f: any) => f.event_id).filter(Boolean)));
+      const { data: evs } = eventIds.length
+        ? await admin.from("events").select("id, name").in("id", eventIds)
+        : { data: [] };
+
+      const functionMap = new Map((functions || []).map((f: any) => [f.id, f]));
+      const eventMap = new Map((evs || []).map((e: any) => [e.id, e]));
+
+      pendingPayments = orders.map((o: any) => {
+        const firstItem = (orderItems || []).find((oi: any) => oi.order_id === o.id);
+        const fn = firstItem ? functionMap.get(firstItem.function_id) : null;
+        const ev = fn ? eventMap.get(fn.event_id) : null;
+        return {
+          id: o.id,
+          orderCode: o.id.substring(0, 8).toUpperCase(),
+          customerName: o.customer_name || "N/A",
+          customerPhone: o.customer_phone || "N/A",
+          event: ev?.name || fn?.name || "Varios Eventos",
+          eventId: ev?.id || fn?.event_id || null,
+          amount: o.total,
+          paymentMethod: o.payment_method || "N/A",
+          receiptUrl: o.receipt_url || "",
+          createdAt: new Date(o.created_at).toLocaleString(),
+        };
+      });
+    }
+
+    // 2. Eventos de la empresa con categorías, recintos, funciones y zonas
+    let eventsQuery = admin
+      .from("events")
+      .select("id, slug, name, description, image_url, sale_mode, status, created_at, category_id, venue_id, tenant_id")
+      .order("created_at", { ascending: false });
+    if (resolvedTenantId) eventsQuery = eventsQuery.eq("tenant_id", resolvedTenantId);
+    const { data: eventsData } = await eventsQuery;
+
+    const events = eventsData || [];
+    if (events.length > 0) {
+      const categoryIds = Array.from(new Set(events.map((e: any) => e.category_id).filter(Boolean)));
+      const venueIds = Array.from(new Set(events.map((e: any) => e.venue_id).filter(Boolean)));
+      const eventIds = events.map((e: any) => e.id);
+
+      const [catRes, venueRes, funcRes] = await Promise.all([
+        categoryIds.length ? admin.from("categories").select("id, name, slug, icon").in("id", categoryIds) : Promise.resolve({ data: [] }),
+        venueIds.length ? admin.from("venues").select("id, name, city, address").in("id", venueIds) : Promise.resolve({ data: [] }),
+        admin.from("event_functions").select("id, event_id, name, starts_at, doors_open_at, sales_start_at, sales_end_at, is_active").in("event_id", eventIds),
+      ]);
+
+      const catMap = new Map((catRes.data || []).map((c: any) => [c.id, c]));
+      const venueMap = new Map((venueRes.data || []).map((v: any) => [v.id, v]));
+      const funcByEvent = new Map<string, any[]>();
+      for (const fn of funcRes.data || []) {
+        const list = funcByEvent.get(fn.event_id) || [];
+        list.push(fn);
+        funcByEvent.set(fn.event_id, list);
+      }
+
+      const functionIdsForZones = (funcRes.data || []).map((f: any) => f.id);
+      const zoneMap = new Map<string, any[]>();
+      if (functionIdsForZones.length > 0) {
+        const { data: zones } = await admin.from("zones").select("*").in("function_id", functionIdsForZones);
+        for (const z of zones || []) {
+          const list = zoneMap.get(z.function_id) || [];
+          list.push(z);
+          zoneMap.set(z.function_id, list);
+        }
+      }
+
+      for (const ev of events) {
+        (ev as any).category = catMap.get(ev.category_id) || null;
+        (ev as any).venue = venueMap.get(ev.venue_id) || null;
+        const fns = funcByEvent.get(ev.id) || [];
+        for (const fn of fns) {
+          fn.zones = (zoneMap.get(fn.id) || []).sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+        }
+        (ev as any).functions = fns;
+      }
+    }
+
+    // 3. Métricas y órdenes pagadas/anuladas de la empresa
+    let paidOrdersQuery = admin
+      .from("orders")
+      .select("id, customer_name, payment_method, total, status, created_at, tenant_id")
+      .in("status", ["paid", "cancelled"])
+      .order("created_at", { ascending: false });
+    if (resolvedTenantId) paidOrdersQuery = paidOrdersQuery.eq("tenant_id", resolvedTenantId);
+    const { data: allPaidOrders } = await paidOrdersQuery;
+
+    const paidList = (allPaidOrders || []).filter((o: any) => o.status === "paid");
+    const totalSales = paidList.reduce((acc: number, o: any) => acc + Number(o.total || 0), 0);
+
+    let enrichedOrders: any[] = [];
+    let totalTickets = 0;
+
+    if (allPaidOrders && allPaidOrders.length > 0) {
+      const orderIds = allPaidOrders.map((o: any) => o.id);
+      const [itemsRes, ticketsRes] = await Promise.all([
+        admin.from("order_items").select("order_id, quantity, unit_price, zone_id, function_id").in("order_id", orderIds),
+        admin.from("tickets").select("id, order_id, code, status").in("order_id", orderIds),
+      ]);
+
+      totalTickets = (ticketsRes.data || []).length;
+
+      const ticketsByOrder = new Map<string, any[]>();
+      for (const t of ticketsRes.data || []) {
+        const list = ticketsByOrder.get(t.order_id) || [];
+        list.push(t);
+        ticketsByOrder.set(t.order_id, list);
+      }
+
+      const functionIds = Array.from(new Set((itemsRes.data || []).map((oi: any) => oi.function_id).filter(Boolean)));
+      const zoneIds = Array.from(new Set((itemsRes.data || []).map((oi: any) => oi.zone_id).filter(Boolean)));
+      const [funcRes2, zoneRes2] = await Promise.all([
+        functionIds.length ? admin.from("event_functions").select("id, name, event_id").in("id", functionIds) : Promise.resolve({ data: [] }),
+        zoneIds.length ? admin.from("zones").select("id, name").in("id", zoneIds) : Promise.resolve({ data: [] }),
+      ]);
+
+      const eventIds2 = Array.from(new Set((funcRes2.data || []).map((f: any) => f.event_id).filter(Boolean)));
+      const { data: events2 } = eventIds2.length
+        ? await admin.from("events").select("id, name").in("id", eventIds2)
+        : { data: [] };
+
+      const funcMap = new Map((funcRes2.data || []).map((f: any) => [f.id, f]));
+      const zoneMap = new Map((zoneRes2.data || []).map((z: any) => [z.id, z]));
+      const eventMap = new Map((events2 || []).map((e: any) => [e.id, e]));
+
+      enrichedOrders = allPaidOrders.map((o: any) => {
+        const items = (itemsRes.data || []).filter((oi: any) => oi.order_id === o.id);
+        const firstFn = items.length ? funcMap.get(items[0]?.function_id) : null;
+        const firstEv = firstFn ? eventMap.get(firstFn.event_id) : null;
+        const enrichedItems = items.map((oi: any) => {
+          const fn = funcMap.get(oi.function_id) || null;
+          const ev = fn ? eventMap.get(fn.event_id) : null;
+          return {
+            ...oi,
+            event_functions: fn ? { ...fn, event: ev } : null,
+          };
+        });
+        const tickets = (ticketsByOrder.get(o.id) || []).map((t: any) => {
+          const fn = funcMap.get(items.find((oi: any) => oi.function_id)?.function_id) || null;
+          const ev = fn ? eventMap.get(fn.event_id) : null;
+          return {
+            ...t,
+            function: fn ? { ...fn, event: ev } : null,
+            zone: zoneMap.get(items.find((oi: any) => oi.zone_id)?.zone_id) || null,
+          };
+        });
+        return {
+          ...o,
+          order_items: enrichedItems,
+          tickets,
+          event_id: firstEv?.id || firstFn?.event_id || null,
+          event_name: firstEv?.name || "Sin evento",
+        };
+      });
+    }
+
+    return {
+      success: true,
+      pendingPayments,
+      events,
+      allOrders: enrichedOrders,
+      metrics: {
+        totalSales,
+        totalTickets,
+        totalOrders: paidList.length,
+      },
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Error cargando dashboard.",
+      pendingPayments: [],
+      events: [],
+      allOrders: [],
+      metrics: { totalSales: 0, totalTickets: 0, totalOrders: 0 },
+    };
+  }
+}
+
 export async function createEventAction(eventPayload: {
   slug: string;
   name: string;

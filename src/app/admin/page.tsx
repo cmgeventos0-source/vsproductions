@@ -113,174 +113,34 @@ export default function AdminPage() {
 
   async function loadDashboardData() {
     try {
-      const supabase = createClient();
-      
-      // Fetch pending orders (solo métodos manuales; excluir pasarelas automáticas como mercadopago y wompi)
-      const { data: orders } = await supabase
-        .from("orders")
-        .select("id, customer_name, customer_phone, total, payment_method, receipt_url, created_at, status")
-        .eq("status", "pending")
-        .not("payment_method", "in", '("mercadopago","wompi")')
-        .order("created_at", { ascending: false });
+      const match =
+        typeof window !== "undefined"
+          ? window.location.pathname.match(/^\/admin\/([^/]+)/)
+          : null;
+      const reserved = new Set([
+        "boletas",
+        "categorias",
+        "eventos",
+        "funciones",
+        "payment-methods",
+        "recintos",
+        "usuarios",
+      ]);
+      const tenantSlug =
+        match?.[1] && !reserved.has(match[1]) ? match[1] : null;
 
-      if (orders) {
-        const orderIds = orders.map((o: any) => o.id);
-        const { data: orderItems } = orderIds.length ? await supabase.from("order_items").select("order_id, quantity, function_id").in("order_id", orderIds) : { data: [] };
-
-        const functionIds = Array.from(new Set((orderItems || []).map((oi: any) => oi.function_id).filter(Boolean)));
-        const { data: functions } = functionIds.length ? await supabase.from("event_functions").select("id, name, event_id").in("id", functionIds) : { data: [] };
-
-        const eventIds = Array.from(new Set((functions || []).map((f: any) => f.event_id).filter(Boolean)));
-        const { data: events } = eventIds.length ? await supabase.from("events").select("id, name").in("id", eventIds) : { data: [] };
-
-        const functionMap = new Map((functions || []).map((f: any) => [f.id, f]));
-        const eventMap = new Map((events || []).map((e: any) => [e.id, e]));
-
-        const formatted = orders.map((o: any) => {
-          const firstItem = (orderItems || []).find((oi: any) => oi.order_id === o.id);
-          const fn = firstItem ? functionMap.get(firstItem.function_id) : null;
-          const ev = fn ? eventMap.get(fn.event_id) : null;
-          return {
-            id: o.id,
-            orderCode: o.id.substring(0, 8).toUpperCase(),
-            customerName: o.customer_name || "N/A",
-            customerPhone: "N/A",
-            event: ev?.name || fn?.name || "Varios Eventos",
-            eventId: ev?.id || fn?.event_id || null,
-            amount: o.total,
-            paymentMethod: o.payment_method || "N/A",
-            receiptUrl: o.receipt_url || "",
-            createdAt: new Date(o.created_at).toLocaleString(),
-          };
-        });
-        setPendingPayments(formatted);
+      const { getAdminDashboardDataAction } = await import("../actions");
+      const res = await getAdminDashboardDataAction(tenantSlug);
+      if (res.success) {
+        setPendingPayments(res.pendingPayments || []);
+        setEvents(res.events || []);
+        setAllOrders(res.allOrders || []);
+        setMetrics(
+          res.metrics || { totalSales: 0, totalTickets: 0, totalOrders: 0 }
+        );
+      } else {
+        console.error("Error loading dashboard data:", res.error);
       }
-
-      // Fetch all events with functions and zones
-      const { data: eventsData } = await supabase
-        .from("events")
-        .select("id, slug, name, description, image_url, sale_mode, status, created_at, category_id, venue_id")
-        .order("created_at", { ascending: false });
-      
-      if (eventsData) {
-        const categoryIds = Array.from(new Set(eventsData.map((e: any) => e.category_id).filter(Boolean)));
-        const venueIds = Array.from(new Set(eventsData.map((e: any) => e.venue_id).filter(Boolean)));
-        const eventIds = eventsData.map((e: any) => e.id);
-
-        const [catRes, venueRes, funcRes] = await Promise.all([
-          categoryIds.length ? supabase.from("categories").select("id, name, slug, icon").in("id", categoryIds) : Promise.resolve({ data: [] }),
-          venueIds.length ? supabase.from("venues").select("id, name, city, address").in("id", venueIds) : Promise.resolve({ data: [] }),
-          supabase.from("event_functions").select("id, event_id, name, starts_at, doors_open_at, sales_start_at, sales_end_at, is_active").in("event_id", eventIds),
-        ]);
-
-        const catMap = new Map((catRes.data || []).map((c: any) => [c.id, c]));
-        const venueMap = new Map((venueRes.data || []).map((v: any) => [v.id, v]));
-        const funcByEvent = new Map<string, any[]>();
-        for (const fn of funcRes.data || []) {
-          const list = funcByEvent.get(fn.event_id) || [];
-          list.push(fn);
-          funcByEvent.set(fn.event_id, list);
-        }
-
-        for (const ev of eventsData) {
-          (ev as any).category = catMap.get(ev.category_id) || null;
-          (ev as any).venue = venueMap.get(ev.venue_id) || null;
-          (ev as any).functions = funcByEvent.get(ev.id) || [];
-        }
-
-        const functionIdsForZones = eventsData.flatMap((e: any) => (e.functions || []).map((f: any) => f.id));
-        if (functionIdsForZones.length > 0) {
-          const { data: zones } = await supabase.from("zones").select("*").in("function_id", functionIdsForZones);
-          if (zones) {
-            const zoneMap = new Map<string, any[]>();
-            for (const z of zones) {
-              const list = zoneMap.get(z.function_id) || [];
-              list.push(z);
-              zoneMap.set(z.function_id, list);
-            }
-            for (const ev of eventsData) {
-              for (const fn of (ev as any).functions || []) {
-                fn.zones = (zoneMap.get(fn.id) || []).sort((a: any, b: any) => a.sort_order - b.sort_order);
-              }
-            }
-          }
-        }
-
-        setEvents(eventsData);
-      }
-
-      // Fetch some basic metrics (Total paid orders and ticket count)
-      const { data: paidOrders } = await supabase.from("orders").select("total").eq("status", "paid");
-      const { count: ticketCount } = await supabase.from("tickets").select("id", { count: "exact", head: true });
-      
-      const totalSales = paidOrders ? paidOrders.reduce((acc, o) => acc + o.total, 0) : 0;
-      
-      const { data: allPaidOrders } = await supabase
-        .from("orders")
-        .select("id, customer_name, payment_method, total, status, created_at")
-        .in("status", ["paid", "cancelled"])
-        .order("created_at", { ascending: false });
-      
-      if (allPaidOrders) {
-        const orderIds = allPaidOrders.map((o: any) => o.id);
-        const [itemsRes, ticketsRes] = await Promise.all([
-          orderIds.length ? supabase.from("order_items").select("order_id, quantity, unit_price, zone_id, function_id").in("order_id", orderIds) : Promise.resolve({ data: [] }),
-          orderIds.length ? supabase.from("tickets").select("id, order_id, code, status").in("order_id", orderIds) : Promise.resolve({ data: [] }),
-        ]);
-
-        const ticketsByOrder = new Map<string, any[]>();
-        for (const t of ticketsRes.data || []) {
-          const list = ticketsByOrder.get(t.order_id) || [];
-          list.push(t);
-          ticketsByOrder.set(t.order_id, list);
-        }
-
-        const functionIds = Array.from(new Set((itemsRes.data || []).map((oi: any) => oi.function_id).filter(Boolean)));
-        const zoneIds = Array.from(new Set((itemsRes.data || []).map((oi: any) => oi.zone_id).filter(Boolean)));
-        const [funcRes2, zoneRes2] = await Promise.all([
-          functionIds.length ? supabase.from("event_functions").select("id, name, event_id").in("id", functionIds) : Promise.resolve({ data: [] }),
-          zoneIds.length ? supabase.from("zones").select("id, name").in("id", zoneIds) : Promise.resolve({ data: [] }),
-        ]);
-
-        const eventIds = Array.from(new Set((funcRes2.data || []).map((f: any) => f.event_id).filter(Boolean)));
-        const { data: events2 } = eventIds.length ? await supabase.from("events").select("id, name").in("id", eventIds) : { data: [] };
-        const funcMap = new Map((funcRes2.data || []).map((f: any) => [f.id, f]));
-        const zoneMap = new Map((zoneRes2.data || []).map((z: any) => [z.id, z]));
-        const eventMap = new Map((events2 || []).map((e: any) => [e.id, e]));
-
-        const enriched = allPaidOrders.map((o: any) => {
-          const items = (itemsRes.data || []).filter((oi: any) => oi.order_id === o.id);
-          const firstFn = items.length ? funcMap.get(items[0]?.function_id) : null;
-          const firstEv = firstFn ? eventMap.get(firstFn.event_id) : null;
-          const enrichedItems = items.map((oi: any) => {
-            const fn = funcMap.get(oi.function_id) || null;
-            const ev = fn ? eventMap.get(fn.event_id) : null;
-            return {
-              ...oi,
-              event_functions: fn ? { ...fn, event: ev } : null,
-            };
-          });
-          const tickets = (ticketsByOrder.get(o.id) || []).map((t: any) => {
-            const fn = funcMap.get(items.find((oi: any) => oi.function_id)?.function_id) || null;
-            const ev = fn ? eventMap.get(fn.event_id) : null;
-            return {
-              ...t,
-              function: fn ? { ...fn, event: ev } : null,
-              zone: zoneMap.get(items.find((oi: any) => oi.zone_id)?.zone_id) || null,
-            };
-          });
-          return {
-            ...o,
-            order_items: enrichedItems,
-            tickets,
-            event_id: firstEv?.id || firstFn?.event_id || null,
-            event_name: firstEv?.name || "Sin evento",
-          };
-        });
-        setAllOrders(enriched);
-      }
-      
-      setMetrics({ totalSales, totalTickets: ticketCount || 0, totalOrders: allPaidOrders?.filter((order: any) => order.status === "paid").length ?? 0 });
     } catch (error) {
       console.error("Error loading dashboard data:", error);
     } finally {
