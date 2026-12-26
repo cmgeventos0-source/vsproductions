@@ -1512,10 +1512,16 @@ export async function deleteEventAction(eventId: string) {
 }
 
 export async function getUsersAction() {
-  await requireAdmin();
+  const actor = await requireAdmin();
   const admin = createAdminClient();
-  const { data: users, error: usersErr } = await admin.auth.admin.listUsers();
-  if (usersErr) return { success: false, error: usersErr.message, users: [] };
+  let users: any[] = [];
+  try {
+    const { data, error: usersErr } = await admin.auth.admin.listUsers();
+    if (usersErr) return { success: false, error: usersErr.message, users: [] };
+    users = data?.users ?? [];
+  } catch (e: any) {
+    return { success: false, error: e?.message ?? "Error al listar usuarios de auth", users: [] };
+  }
 
   const { data: profiles, error: profilesErr } = await admin.from("profiles").select("*");
   if (profilesErr) return { success: false, error: profilesErr.message, users: [] };
@@ -1523,7 +1529,6 @@ export async function getUsersAction() {
   const profileMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
 
   // AISLAMIENTO: un admin normal solo ve usuarios de su propio tenant
-  const actor = await requireAuth();
   const isSuper = actor.role === "super_admin";
   const visibleIds = new Set(
     (profiles ?? [])
