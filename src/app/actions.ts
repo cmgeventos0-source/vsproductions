@@ -1512,42 +1512,41 @@ export async function deleteEventAction(eventId: string) {
 }
 
 export async function getUsersAction() {
-  const actor = await requireAdmin();
-  const admin = createAdminClient();
-  let users: any[] = [];
   try {
+    const actor = await requireAdmin();
+    const admin = createAdminClient();
     const { data, error: usersErr } = await admin.auth.admin.listUsers();
     if (usersErr) return { success: false, error: usersErr.message, users: [] };
-    users = data?.users ?? [];
+    const users = data?.users ?? [];
+
+    const { data: profiles, error: profilesErr } = await admin.from("profiles").select("*");
+    if (profilesErr) return { success: false, error: profilesErr.message, users: [] };
+
+    const profileMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
+
+    // AISLAMIENTO: un admin normal solo ve usuarios de su propio tenant
+    const isSuper = actor.role === "super_admin";
+    const visibleIds = new Set(
+      (profiles ?? [])
+        .filter((p: any) => isSuper || p.tenant_id === actor.tenant_id)
+        .map((p: any) => p.id)
+    );
+
+    const merged = (users ?? [])
+      .filter((u: any) => profileMap.get(u.id)?.role !== "super_admin")
+      .filter((u: any) => visibleIds.has(u.id))
+      .map((u: any) => ({
+        id: u.id,
+        email: u.email,
+        created_at: u.created_at,
+        name: profileMap.get(u.id)?.name ?? u.user_metadata?.name ?? "",
+        role: profileMap.get(u.id)?.role ?? "customer",
+      }));
+
+    return { success: true, users: merged };
   } catch (e: any) {
-    return { success: false, error: e?.message ?? "Error al listar usuarios de auth", users: [] };
+    return { success: false, error: e?.message ?? "Error al cargar usuarios", users: [] };
   }
-
-  const { data: profiles, error: profilesErr } = await admin.from("profiles").select("*");
-  if (profilesErr) return { success: false, error: profilesErr.message, users: [] };
-
-  const profileMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
-
-  // AISLAMIENTO: un admin normal solo ve usuarios de su propio tenant
-  const isSuper = actor.role === "super_admin";
-  const visibleIds = new Set(
-    (profiles ?? [])
-      .filter((p: any) => isSuper || p.tenant_id === actor.tenant_id)
-      .map((p: any) => p.id)
-  );
-
-  const merged = (users ?? [])
-    .filter((u: any) => profileMap.get(u.id)?.role !== "super_admin")
-    .filter((u: any) => visibleIds.has(u.id))
-    .map((u: any) => ({
-      id: u.id,
-      email: u.email,
-      created_at: u.created_at,
-      name: profileMap.get(u.id)?.name ?? u.user_metadata?.name ?? "",
-      role: profileMap.get(u.id)?.role ?? "customer",
-    }));
-
-  return { success: true, users: merged };
 }
 
 export async function updateUserRoleAction(userId: string, role: string) {
