@@ -1763,6 +1763,74 @@ export async function deleteVenueAction(id: string) {
   return { success: true };
 }
 
+export async function createEventAction(eventPayload: {
+  slug: string;
+  name: string;
+  category_id?: string | null;
+  venue_id?: string | null;
+  description?: string | null;
+  image_url?: string | null;
+  sale_mode?: string;
+  allows_minors?: boolean;
+  max_minors_per_adult?: number;
+  tenant_slug?: string | null;
+}) {
+  try {
+    const actor = await requireAdmin();
+    const admin = createAdminClient();
+
+    if (!eventPayload.name?.trim() || !eventPayload.slug?.trim()) {
+      return { success: false, error: "El nombre y el slug del evento son obligatorios." };
+    }
+
+    // Resolver tenant_id de forma segura:
+    // - Para admin normal: siempre su propio tenant_id
+    // - Para super_admin: actor.tenant_id (desde header/cookie) o el tenant del slug enviado
+    let resolvedTenantId: string | null = actor.tenant_id || null;
+    if (actor.role === "super_admin" && eventPayload.tenant_slug) {
+      const { data: slugTenant } = await admin
+        .from("tenants")
+        .select("id")
+        .eq("slug", eventPayload.tenant_slug)
+        .maybeSingle();
+      if (slugTenant?.id) {
+        resolvedTenantId = slugTenant.id;
+      }
+    }
+
+    const payload: any = {
+      slug: eventPayload.slug.trim(),
+      name: eventPayload.name.trim(),
+      category_id: eventPayload.category_id || null,
+      venue_id: eventPayload.venue_id || null,
+      description: eventPayload.description || null,
+      image_url: eventPayload.image_url || null,
+      sale_mode: eventPayload.sale_mode || "general",
+      allows_minors: eventPayload.allows_minors ?? false,
+      max_minors_per_adult: eventPayload.max_minors_per_adult || 2,
+      status: "published",
+      ...(resolvedTenantId ? { tenant_id: resolvedTenantId } : {}),
+    };
+
+    let { data, error } = await admin.from("events").insert(payload).select("id, slug").single();
+    if (error && (error.message.includes("allows_minors") || error.code === "PGRST204")) {
+      delete payload.allows_minors;
+      delete payload.max_minors_per_adult;
+      const fallback = await admin.from("events").insert(payload).select("id, slug").single();
+      data = fallback.data;
+      error = fallback.error;
+    }
+
+    if (error) {
+      return { success: false, error: error.message };
+    }
+
+    return { success: true, event: data };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Error al crear evento." };
+  }
+}
+
 export async function uploadImageAction(file: File) {
   try {
     await requireAdmin();

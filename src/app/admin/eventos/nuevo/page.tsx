@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { uploadImageAction } from "../../../actions";
+import { uploadImageAction, createEventAction } from "../../../actions";
 
 export default function NewEventPage() {
   const router = useRouter();
@@ -56,9 +56,14 @@ export default function NewEventPage() {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const eventPayload: any = {
-      slug: slug,
-      name: name,
+    const match = typeof window !== "undefined"
+      ? window.location.pathname.match(/^\/admin\/([^/]+)\/eventos\/nuevo/)
+      : null;
+    const tenantSlug = match?.[1] && match[1] !== "eventos" ? match[1] : null;
+
+    const res = await createEventAction({
+      slug,
+      name,
       category_id: categoryId || null,
       venue_id: venueId || null,
       description: description || null,
@@ -66,22 +71,14 @@ export default function NewEventPage() {
       sale_mode: saleMode,
       allows_minors: allowsMinors,
       max_minors_per_adult: maxMinorsPerAdult || 2,
-    };
+      tenant_slug: tenantSlug,
+    });
 
-    let { error } = await supabase.from("events").insert(eventPayload);
-    if (error && (error.message.includes("allows_minors") || error.code === "PGRST204")) {
-      // Si la migración aún no se ha ejecutado en Supabase, reintentar sin las columnas
-      delete eventPayload.allows_minors;
-      delete eventPayload.max_minors_per_adult;
-      const fallback = await supabase.from("events").insert(eventPayload);
-      error = fallback.error;
-    }
-
-    if (error) {
-      alert("Error al crear evento: " + error.message);
+    if (!res.success) {
+      alert("Error al crear evento: " + res.error);
       return;
     }
-    router.push("/admin");
+    router.push(tenantSlug ? `/admin/${tenantSlug}` : "/admin");
   };
 
   return (
