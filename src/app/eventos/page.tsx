@@ -27,11 +27,21 @@ export default async function EventosPage({ searchParams }: { searchParams: Prom
     }
     if (ciudad) query = query.eq("venue_id", (await supabase.from("venues").select("id").eq("city", ciudad).maybeSingle()).data?.id);
     if (q) query = query.ilike("name", `%${q}%`);
-    const [evRes, catRes, venRes] = await Promise.all([
+    let [evRes, catRes, venRes] = await Promise.all([
       query,
       supabase.from("categories").select("id, name, slug, icon, sort_order").order("sort_order"),
       supabase.from("venues").select("id, name, city, address"),
     ]);
+
+    if (evRes.error) {
+      let fallbackQuery = supabase
+        .from("events")
+        .select("id, slug, name, description, image_url, sale_mode, status, created_at, category_id, venue_id")
+        .eq("status", "published")
+        .order("created_at", { ascending: false });
+      if (q) fallbackQuery = fallbackQuery.ilike("name", `%${q}%`);
+      evRes = await fallbackQuery as any;
+    }
     events = evRes.data || [];
     categories = catRes.data || [];
     venues = venRes.data || [];

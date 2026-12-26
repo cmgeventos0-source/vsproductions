@@ -31,7 +31,7 @@ export default async function Home() {
   try {
     const supabase = createAdminClient();
 
-    const [catRes, evRes] = await Promise.all([
+    let [catRes, evRes] = await Promise.all([
       supabase.from("categories").select("id, name, slug, icon").order("sort_order"),
       supabase
         .from("events")
@@ -40,6 +40,15 @@ export default async function Home() {
         .order("created_at", { ascending: false })
         .limit(8),
     ]);
+
+    if (evRes.error) {
+      evRes = await supabase
+        .from("events")
+        .select("id, slug, name, description, image_url, sale_mode, status, created_at, category_id, venue_id")
+        .eq("status", "published")
+        .order("created_at", { ascending: false })
+        .limit(8) as any;
+    }
 
     if (evRes.error) {
       console.error("Error fetching events:", evRes.error?.message || evRes.error, evRes.error?.details || evRes.error?.hint);
