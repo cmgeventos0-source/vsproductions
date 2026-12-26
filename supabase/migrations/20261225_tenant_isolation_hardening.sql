@@ -15,6 +15,7 @@ BEGIN
       ALTER TABLE public.audit_logs
         ADD COLUMN tenant_id UUID REFERENCES public.tenants(id) ON DELETE SET NULL;
     END IF;
+    ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
   END IF;
 END $$;
 
@@ -33,6 +34,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='feature_flags') THEN
+    ALTER TABLE public.feature_flags ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "super_admin manage feature_flags" ON public.feature_flags;
     CREATE POLICY "feature_flags tenant scoped" ON public.feature_flags
       FOR ALL
@@ -50,6 +52,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='usage_logs') THEN
+    ALTER TABLE public.usage_logs ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "super_admin manage usage_logs" ON public.usage_logs;
     CREATE POLICY "usage_logs tenant scoped" ON public.usage_logs
       FOR ALL
@@ -68,6 +71,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='invoices') THEN
+    ALTER TABLE public.invoices ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "super_admin manage invoices" ON public.invoices;
     CREATE POLICY "invoices tenant scoped" ON public.invoices
       FOR ALL
@@ -86,6 +90,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='payment_methods') THEN
+    ALTER TABLE public.payment_methods ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "payment_methods_select" ON public.payment_methods;
     DROP POLICY IF EXISTS "payment_methods_insert" ON public.payment_methods;
     DROP POLICY IF EXISTS "payment_methods_update" ON public.payment_methods;
@@ -93,7 +98,7 @@ BEGIN
     DROP POLICY IF EXISTS "super_admin manage payment_methods" ON public.payment_methods;
 
     CREATE POLICY "payment_methods public read" ON public.payment_methods
-      FOR SELECT USING (true);
+      FOR SELECT USING (public.is_super_admin());
 
     CREATE POLICY "payment_methods super admin manage" ON public.payment_methods
       FOR ALL
@@ -106,6 +111,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='payment_verifications') THEN
+    ALTER TABLE public.payment_verifications ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "payment_verifications_select" ON public.payment_verifications;
     DROP POLICY IF EXISTS "payment_verifications_insert" ON public.payment_verifications;
     DROP POLICY IF EXISTS "payment_verifications_update" ON public.payment_verifications;
@@ -133,7 +139,7 @@ BEGIN
       FOR SELECT USING (public.is_super_admin());
 
     CREATE POLICY "audit_logs system insert" ON public.audit_logs
-      FOR INSERT WITH CHECK (true);
+      FOR INSERT WITH CHECK (public.is_super_admin());
   END IF;
 END $$;
 
@@ -141,6 +147,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='shopping_carts') THEN
+    ALTER TABLE public.shopping_carts ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "cart_user_access" ON public.shopping_carts;
 
     CREATE POLICY "cart_user_select" ON public.shopping_carts
@@ -161,6 +168,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='recent_searches') THEN
+    ALTER TABLE public.recent_searches ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "recent_searches_user_access" ON public.recent_searches;
 
     CREATE POLICY "recent_searches_user_select" ON public.recent_searches
@@ -182,6 +190,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='notification_logs') THEN
+    ALTER TABLE public.notification_logs ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "notification_logs_admin_read" ON public.notification_logs;
 
     CREATE POLICY "notification_logs admin read" ON public.notification_logs
@@ -193,6 +202,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='support_tickets') THEN
+    ALTER TABLE public.support_tickets ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "tenants manage own tickets" ON public.support_tickets;
     CREATE POLICY "support_tickets tenant scoped" ON public.support_tickets
       FOR ALL
@@ -210,6 +220,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='global_announcements') THEN
+    ALTER TABLE public.global_announcements ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "tenants read active announcements" ON public.global_announcements;
     CREATE POLICY "global_announcements read active" ON public.global_announcements
       FOR SELECT USING (
@@ -234,6 +245,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='dunning_logs') THEN
+    ALTER TABLE public.dunning_logs ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "super_admin manage dunning_logs" ON public.dunning_logs;
     CREATE POLICY "dunning_logs tenant scoped" ON public.dunning_logs
       FOR ALL
@@ -252,6 +264,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='profiles') THEN
+    ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "profiles_self_read" ON public.profiles;
     CREATE POLICY "profiles self read" ON public.profiles
       FOR SELECT USING (auth.uid() = id);
@@ -273,6 +286,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='orders') THEN
+    ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "admin manage orders" ON public.orders;
     CREATE POLICY "orders admin tenant scoped" ON public.orders
       FOR ALL
@@ -290,6 +304,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='tickets') THEN
+    ALTER TABLE public.tickets ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "admin manage tickets" ON public.tickets;
     CREATE POLICY "tickets admin tenant scoped" ON public.tickets
       FOR ALL
@@ -315,6 +330,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='events') THEN
+    ALTER TABLE public.events ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "admin manage events" ON public.events;
     CREATE POLICY "events admin tenant scoped" ON public.events
       FOR ALL
@@ -333,6 +349,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='tenants') THEN
+    ALTER TABLE public.tenants ENABLE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS "tenants_read" ON public.tenants;
 
     CREATE POLICY "tenants read scoped" ON public.tenants

@@ -1708,7 +1708,7 @@ export async function resetUserPasswordAction(userId: string, newPassword: strin
 
 
 export async function createCategoryAction(name: string, slug: string, icon: string) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
   const { data, error } = await admin.from("categories").insert({ name, slug, icon }).select().single();
   if (error) return { success: false, error: error.message };
@@ -1716,7 +1716,7 @@ export async function createCategoryAction(name: string, slug: string, icon: str
 }
 
 export async function updateCategoryAction(id: string, name: string, slug: string, icon: string) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
   const { error } = await admin.from("categories").update({ name, slug, icon }).eq("id", id);
   if (error) return { success: false, error: error.message };
@@ -1724,7 +1724,7 @@ export async function updateCategoryAction(id: string, name: string, slug: strin
 }
 
 export async function deleteCategoryAction(id: string) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
   const { error } = await admin.from("categories").delete().eq("id", id);
   if (error) return { success: false, error: error.message };
@@ -1732,7 +1732,7 @@ export async function deleteCategoryAction(id: string) {
 }
 
 export async function createVenueAction(name: string, city: string, address: string) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
   const { data, error } = await admin.from("venues").insert({ name, city, address }).select().single();
   if (error) return { success: false, error: error.message };
@@ -1740,7 +1740,7 @@ export async function createVenueAction(name: string, city: string, address: str
 }
 
 export async function updateVenueAction(id: string, name: string, city: string, address: string) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
   const { error } = await admin.from("venues").update({ name, city, address }).eq("id", id);
   if (error) return { success: false, error: error.message };
@@ -1748,7 +1748,7 @@ export async function updateVenueAction(id: string, name: string, city: string, 
 }
 
 export async function deleteVenueAction(id: string) {
-  await requireAdmin();
+  await requireSuperAdmin();
   const admin = createAdminClient();
   const { error } = await admin.from("venues").delete().eq("id", id);
   if (error) return { success: false, error: error.message };
@@ -2082,17 +2082,28 @@ export async function getSuperAdminDashboardAction() {
   }
   const admin = createAdminClient();
 
-  const [
-    { data: tenants, error: tenantsErr },
-    { data: profiles },
-    { data: events },
-    { data: orders },
-  ] = await Promise.all([
+  const results = await Promise.allSettled([
     admin.from("tenants").select("*").order("created_at", { ascending: false }),
     admin.from("profiles").select("id, tenant_id, role"),
     admin.from("events").select("id, tenant_id, is_active"),
     admin.from("orders").select("id, tenant_id, status, total"),
   ]);
+
+  const getData = (r: PromiseSettledResult<{ data: any; error: any }>, index: number) => {
+    if (r.status === "rejected") return { data: null, error: r.reason };
+    return r.value;
+  };
+
+  const tenantsRes = getData(results[0], 0);
+  const profilesRes = getData(results[1], 1);
+  const eventsRes = getData(results[2], 2);
+  const ordersRes = getData(results[3], 3);
+
+  const tenants = tenantsRes.data;
+  const tenantsErr = tenantsRes.error;
+  const profiles = profilesRes.data;
+  const events = eventsRes.data;
+  const orders = ordersRes.data;
 
   if (tenantsErr) {
     return { success: false, error: tenantsErr.message };
@@ -2371,7 +2382,7 @@ export async function saveTenantPaymentMethodAction(
     is_active?: boolean;
   }
 ) {
-  if (!(await assertTenantAccess(tenantId))) return { success: false, error: "Acceso denegado" };
+  await requireSuperAdmin();
   const admin = createAdminClient();
 
   const payload = {
@@ -2399,7 +2410,7 @@ export async function saveTenantPaymentMethodAction(
 }
 
 export async function deleteTenantPaymentMethodAction(methodId: string) {
-  if (!(await assertTenantAccess(await getPaymentMethodTenantId(methodId)))) return { success: false, error: "Acceso denegado" };
+  await requireSuperAdmin();
   const admin = createAdminClient();
 
   const { error } = await admin.from("payment_methods").delete().eq("id", methodId);

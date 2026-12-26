@@ -1,6 +1,5 @@
 -- Fase 6: Dunning (Cobros Vencidos y Suspensión Automática)
 
--- Asegurar que exista tenant_invoices
 create table if not exists public.tenant_invoices (
   id uuid primary key default gen_random_uuid(),
   tenant_id uuid not null references public.tenants(id) on delete cascade,
@@ -14,11 +13,20 @@ create table if not exists public.tenant_invoices (
 
 alter table public.tenant_invoices enable row level security;
 
-drop policy if exists "super_admin manage tenant_invoices" on public.tenant_invoices;
-create policy "super_admin manage tenant_invoices" on public.tenant_invoices
+drop policy if exists "tenant_invoices tenant scoped" on public.tenant_invoices;
+create policy "tenant_invoices tenant scoped" on public.tenant_invoices
   for all
-  using (public.is_super_admin() or public.is_admin())
-  with check (public.is_super_admin() or public.is_admin());
+  using (
+    public.is_super_admin()
+    or (public.is_admin() and tenant_id = public.get_user_tenant_id())
+  )
+  with check (
+    public.is_super_admin()
+    or (public.is_admin() and tenant_id = public.get_user_tenant_id())
+  );
+
+create index if not exists idx_tenant_invoices_tenant_status on public.tenant_invoices(tenant_id, status);
+create index if not exists idx_tenant_invoices_due_date on public.tenant_invoices(due_date);
 
 -- Columnas de control en tenants
 alter table public.tenants
@@ -38,11 +46,17 @@ create table if not exists public.dunning_logs (
 
 alter table public.dunning_logs enable row level security;
 
-drop policy if exists "super_admin manage dunning_logs" on public.dunning_logs;
-create policy "super_admin manage dunning_logs" on public.dunning_logs
+drop policy if exists "dunning_logs tenant scoped" on public.dunning_logs;
+create policy "dunning_logs tenant scoped" on public.dunning_logs
   for all
-  using (public.is_super_admin() or public.is_admin())
-  with check (public.is_super_admin() or public.is_admin());
+  using (
+    public.is_super_admin()
+    or (public.is_admin() and tenant_id = public.get_user_tenant_id())
+  )
+  with check (
+    public.is_super_admin()
+    or (public.is_admin() and tenant_id = public.get_user_tenant_id())
+  );
 
 create index if not exists idx_dunning_logs_tenant_id on public.dunning_logs(tenant_id);
 create index if not exists idx_dunning_logs_created_at on public.dunning_logs(created_at desc);
