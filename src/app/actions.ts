@@ -1536,7 +1536,7 @@ export async function getUsersAction() {
       .map((p: any) => p.id)
   );
 
-  const merged = (users?.users ?? [])
+  const merged = (users ?? [])
     .filter((u: any) => profileMap.get(u.id)?.role !== "super_admin")
     .filter((u: any) => visibleIds.has(u.id))
     .map((u: any) => ({
