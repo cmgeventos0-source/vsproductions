@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { NextRequest } from "next/server";
 
 export interface AuthenticatedUser {
@@ -34,12 +34,15 @@ export async function requireAuth(): Promise<AuthenticatedUser> {
     .eq("id", user.id)
     .maybeSingle();
 
+  const headerStore = await headers();
+  const headerTenantId = headerStore.get("x-tenant-id");
   const cookieStore = await cookies();
   const impersonatedTenantId = cookieStore.get("impersonated_tenant_id")?.value;
 
   let effectiveTenantId = profile?.tenant_id;
-  if (profile?.role === 'super_admin' && impersonatedTenantId) {
-    effectiveTenantId = impersonatedTenantId;
+  if (profile?.role === "super_admin") {
+    // Prioridad: tenant resuelto desde la URL (/admin/[slug]) > cookie de impersonación > tenant propio
+    effectiveTenantId = headerTenantId || impersonatedTenantId || profile?.tenant_id;
   }
 
   return {

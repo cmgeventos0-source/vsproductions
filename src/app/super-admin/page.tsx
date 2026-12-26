@@ -741,7 +741,7 @@ export default function SuperAdminPage() {
     const res = await startImpersonationAction(tenant.id)
     if (res.success) {
       showToast(`Iniciando sesión como ${tenant.name}...`)
-      window.location.href = '/admin'
+      window.location.href = `/admin/${tenant.slug}`
     } else {
       showToast('Error al suplantar identidad')
     }
