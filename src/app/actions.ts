@@ -1764,14 +1764,34 @@ export async function deleteVenueAction(id: string) {
 }
 
 export async function uploadImageAction(file: File) {
-  await requireAuth();
-  const supabase = await createClient();
-  const fileExt = file.name.split(".").pop();
-  const fileName = `events/${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
-  const { error } = await supabase.storage.from("images").upload(fileName, file, { contentType: file.type });
-  if (error) return { success: false, error: error.message };
-  const { data } = supabase.storage.from("images").getPublicUrl(fileName);
-  return { success: true, url: data.publicUrl };
+  try {
+    await requireAdmin();
+
+    if (!file || !file.type?.startsWith("image/")) {
+      return { success: false, error: "El archivo debe ser una imagen válida." };
+    }
+
+    const maxBytes = 5 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      return { success: false, error: "La imagen no puede superar 5 MB." };
+    }
+
+    const supabase = createAdminClient();
+    const fileExt = file.name.split(".").pop()?.toLowerCase() || "jpg";
+    const fileName = `events/${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
+    const buffer = Buffer.from(await file.arrayBuffer());
+
+    const { error } = await supabase.storage
+      .from("images")
+      .upload(fileName, buffer, { contentType: file.type, upsert: false });
+
+    if (error) return { success: false, error: error.message };
+
+    const { data } = supabase.storage.from("images").getPublicUrl(fileName);
+    return { success: true, url: data.publicUrl };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Error al subir la imagen." };
+  }
 }
 
 export async function regenerateTicketsAction(orderId: string) {
