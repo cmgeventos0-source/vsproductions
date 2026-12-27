@@ -132,8 +132,8 @@ export async function POST(request: NextRequest) {
     }
 
     // 9️⃣ Generar tickets
-    const { generateTicketsForOrder } = await import('@/app/actions');
-    await generateTicketsForOrder(orderData.id);
+    const { generateTicketsForOrderInternal } = await import('@/lib/tickets-server');
+    await generateTicketsForOrderInternal(orderData.id);
 
     // 🔟 Marcar carrito como completado
     if (orderData.shopping_cart?.id) {

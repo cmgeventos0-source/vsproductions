@@ -95,9 +95,9 @@ export default async function PagoResultPage({
             }
           }
 
-          // Generar boletas (idempotente)
-          const { generateTicketsForOrder } = await import("@/app/actions");
-          await generateTicketsForOrder(orderId);
+          // Generar boletas (idempotente, funciona incluso sin sesión iniciada)
+          const { generateTicketsForOrderInternal } = await import("@/lib/tickets-server");
+          await generateTicketsForOrderInternal(orderId);
 
           // Enviar notificación por correo/WhatsApp
           if (order.email) {
@@ -128,11 +128,21 @@ export default async function PagoResultPage({
 
   let tickets: any[] = [];
   if (order.status === "paid") {
-    const { data } = await supabase
+    const { data: initialTickets } = await supabase
       .from("tickets")
       .select("id, order_id, function_id, zone_id, seat_id, holder_name, code, qr_data, status, issued_at, redeemed_at")
       .eq("order_id", orderId);
-    tickets = data ?? [];
+    tickets = initialTickets ?? [];
+
+    if (tickets.length === 0) {
+      const { generateTicketsForOrderInternal } = await import("@/lib/tickets-server");
+      await generateTicketsForOrderInternal(orderId);
+      const { data: generated } = await supabase
+        .from("tickets")
+        .select("id, order_id, function_id, zone_id, seat_id, holder_name, code, qr_data, status, issued_at, redeemed_at")
+        .eq("order_id", orderId);
+      tickets = generated ?? [];
+    }
 
     if (tickets.length > 0) {
       const zoneIds = Array.from(new Set(tickets.map((t) => t.zone_id).filter(Boolean)));

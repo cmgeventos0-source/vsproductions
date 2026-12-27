@@ -1067,63 +1067,8 @@ export async function generateTicketsForOrder(orderId: string) {
   if (user.role !== "super_admin" && (!orderTenantId || orderTenantId !== user.tenant_id)) {
     return;
   }
-  const supabase = createAdminClient();
-
-  // Protección de idempotencia: evitar duplicar boletas si la función se llama varias veces (ej. webhook + redirección)
-  const { count: existingCount } = await supabase
-    .from("tickets")
-    .select("id", { count: "exact", head: true })
-    .eq("order_id", orderId);
-
-  if (existingCount && existingCount > 0) {
-    return;
-  }
-
-  const { data: items } = await supabase.from("order_items").select("*").eq("order_id", orderId);
-  if (!items || items.length === 0) return;
-
-  const { data: order } = await supabase.from("orders").select("*").eq("id", orderId).single();
-
-  for (const item of items) {
-    let countToCreate = item.quantity;
-    if (item.zone_id) {
-      const { data: z } = await supabase.from("zones").select("sale_type, capacity").eq("id", item.zone_id).maybeSingle();
-      if (z && z.sale_type === "full_zone" && z.capacity && z.capacity > 0) {
-        countToCreate = item.quantity * z.capacity;
-      }
-    }
-
-    const isMinor = (item as any).item_type === "minor";
-    const holderName = isMinor
-      ? (order?.customer_name ? `${order.customer_name} (Menor a cargo)` : "Menor de Edad")
-      : (order?.customer_name || "Asistente");
-
-    for (let i = 0; i < countToCreate; i++) {
-      const code = generateSecureTicketCode();
-      const ticketPayload: any = {
-        order_id: orderId,
-        function_id: item.function_id,
-        zone_id: item.zone_id,
-        seat_id: item.seat_id,
-        holder_name: holderName,
-        ticket_type: isMinor ? 'minor' : 'adult',
-        code,
-        qr_data: code,
-        status: 'active'
-      };
-
-      let { error: ticketError } = await supabase.from("tickets").insert(ticketPayload);
-      if (ticketError && (ticketError.message?.includes("ticket_type") || ticketError.code === "PGRST204")) {
-        delete ticketPayload.ticket_type;
-        const retry = await supabase.from("tickets").insert(ticketPayload);
-        ticketError = retry.error;
-      }
-
-      if (ticketError) {
-        console.error("[generateTicketsForOrder] Error creating ticket:", ticketError);
-      }
-    }
-  }
+  const { generateTicketsForOrderInternal } = await import("@/lib/tickets-server");
+  await generateTicketsForOrderInternal(orderId);
 }
 
 export async function saveZoneCoordinatesAction(zoneId: string, coords: string | null) {
