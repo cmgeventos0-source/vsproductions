@@ -3,7 +3,6 @@
 import { useState, useEffect } from "react";
 import { formatCOP } from '@/lib/format';
 import { createClient } from "@/lib/supabase/client";
-import { PaymentMethodsManager } from "../components/admin/PaymentMethodsManager";
 import { PaymentAnalytics } from "../components/admin/PaymentAnalytics";
 import { PaymentVerificationQueue } from "../components/admin/PaymentVerificationQueue";
 
@@ -41,12 +40,6 @@ const adminSections: Array<{
     label: "Verificación",
     description: "Comprobantes y validación",
     icon: "✅",
-  },
-  {
-    id: "payment_methods",
-    label: "Métodos de pago",
-    description: "Nequi, Wompi y más",
-    icon: "🏦",
   },
   {
     id: "events",
@@ -686,8 +679,6 @@ export default function AdminPage() {
             )}
           </div>
         </div>
-      ) : activeTab === "payment_methods" ? (
-        <PaymentMethodsManager />
       ) : activeTab === "verification" ? (
         <PaymentVerificationQueue />
       ) : activeTab === "analytics" ? (
