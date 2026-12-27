@@ -17,8 +17,9 @@ export async function POST(request: NextRequest) {
       headers[key] = value;
     });
 
-    // 1️⃣ Verificar autenticidad del webhook de Mercado Pago
-    const isValid = await verifyWebhookSignature(rawBody, headers);
+    // 1️⃣ Verificar autenticidad del webhook de Mercado Pago (por empresa si viene ?tenant=<slug>)
+    const tenantSlug = request.nextUrl.searchParams.get('tenant')?.trim() || null;
+    const isValid = await verifyWebhookSignature(rawBody, headers, tenantSlug);
     if (!isValid) {
       console.error('❌ Webhook MP signature inválida');
       return NextResponse.json(
@@ -43,7 +44,7 @@ export async function POST(request: NextRequest) {
 
     // 3️⃣ Consultar el pago completo en MP para obtener detalles
     const { getTransaction } = await import('@/domains/payments/providers/mp.provider');
-    const payment = await getTransaction(paymentId);
+    const payment = await getTransaction(paymentId, tenantSlug);
 
     // 4️⃣ Buscar la orden por external_reference (nuestro payment_ref o order.id)
     const reference = payment.reference;

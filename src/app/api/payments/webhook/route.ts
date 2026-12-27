@@ -20,12 +20,50 @@ export async function POST(request: NextRequest) {
 
     const event = JSON.parse(body || '{}');
 
-    // 1️⃣ Verificar autenticidad del webhook de Wompi (config en admin con fallback a ENV)
+    // 1️⃣ Verificar autenticidad del webhook de Wompi por empresa (?tenant=<slug> -> order.tenant_id -> config global/ENV)
+    const tenantSlug = request.nextUrl.searchParams.get('tenant')?.trim() || '';
+    const txReference = event?.data?.transaction?.reference;
+    let resolvedTenantId: string | null = null;
+
+    if (tenantSlug) {
+      const { data: tenantRow } = await supabase
+        .from('tenants')
+        .select('id')
+        .eq('slug', tenantSlug)
+        .maybeSingle();
+      resolvedTenantId = tenantRow?.id || null;
+    } else if (txReference) {
+      const { data: refOrder } = await supabase
+        .from('orders')
+        .select('tenant_id')
+        .or(`payment_ref.eq.${txReference},id.eq.${txReference}`)
+        .maybeSingle();
+      resolvedTenantId = refOrder?.tenant_id || null;
+    }
+
+    let tenantEventSecret = '';
+    if (resolvedTenantId) {
+      const { data: tenantMethods } = await supabase
+        .from('payment_methods')
+        .select('id, verification_config, enabled')
+        .eq('tenant_id', resolvedTenantId)
+        .eq('enabled', true);
+
+      const wompiMethod = (tenantMethods || []).find((m: any) => {
+        const type = m?.verification_config?.type || '';
+        return type === 'wompi' || String(m.id).includes('wompi');
+      });
+      tenantEventSecret = wompiMethod?.verification_config?.eventsSecret?.trim() || '';
+    }
+
     const { getAppConfig } = await import('@/app/actions');
     const wompiCfg = await getAppConfig('wompi_config');
     const envEventSecret = process.env.WOMPI_EVENT_SECRET ?? process.env.WOMPI_EVENTS_SECRET;
     const isValidEnvSecret = (s?: string) => !!s && !s.includes('your_') && !s.includes('___');
-    const eventSecret = wompiCfg?.eventSecret || (isValidEnvSecret(envEventSecret) ? envEventSecret : '');
+    const eventSecret =
+      tenantEventSecret ||
+      wompiCfg?.eventSecret ||
+      (isValidEnvSecret(envEventSecret) ? envEventSecret : '');
     const isValid = await verifyWebhookSignature(event, body, eventSecret);
     if (!isValid) {
       console.error('❌ Webhook signature inválida');

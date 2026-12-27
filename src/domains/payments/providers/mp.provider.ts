@@ -17,7 +17,7 @@ export interface MPConfig {
   webhookUrl?: string;
 }
 
-async function getEffectiveMPConfig(): Promise<MPConfig> {
+async function getEffectiveMPConfig(tenantSlug?: string | null): Promise<MPConfig> {
   const cfg = getMercadoPagoConfig();
   let accessToken = cfg.accessToken;
   let publicKey = cfg.publicKey;
@@ -28,6 +28,36 @@ async function getEffectiveMPConfig(): Promise<MPConfig> {
   try {
     const { createAdminClient } = await import("@/lib/supabase/admin");
     const supabase = createAdminClient();
+
+    if (tenantSlug) {
+      const { data: tenantRow } = await supabase
+        .from("tenants")
+        .select("id")
+        .eq("slug", tenantSlug)
+        .maybeSingle();
+
+      if (tenantRow?.id) {
+        const { data: tenantMethods } = await supabase
+          .from("payment_methods")
+          .select("id, verification_config, enabled")
+          .eq("tenant_id", tenantRow.id);
+
+        const mpMethod = (tenantMethods || []).find((m: any) => {
+          const type = m?.verification_config?.type || "";
+          return type === "mercadopago" || String(m.id).includes("mercadopago");
+        });
+
+        const tCfg = (mpMethod?.verification_config as any) || {};
+        if (tCfg.accessToken) accessToken = tCfg.accessToken.trim();
+        if (tCfg.publicKey) publicKey = tCfg.publicKey.trim();
+        if (tCfg.webhookSecret) webhookSecret = tCfg.webhookSecret.trim();
+        if (tCfg.webhookUrl) webhookUrl = tCfg.webhookUrl.trim();
+        if (tCfg.env) environment = tCfg.env;
+
+        return { environment, accessToken, publicKey, webhookSecret, webhookUrl };
+      }
+    }
+
     const { data } = await supabase
       .from("payment_methods")
       .select("verification_config")
@@ -142,8 +172,8 @@ export async function createTransaction(input: CreateTransactionInput): Promise<
  * NOTA: El ID que se consulta es el payment_id, no el preference_id
  * El payment_id viene en el webhook: data.id
  */
-export async function getTransaction(paymentId: string): Promise<TransactionResult> {
-  const config = await getEffectiveMPConfig();
+export async function getTransaction(paymentId: string, tenantSlug?: string | null): Promise<TransactionResult> {
+  const config = await getEffectiveMPConfig(tenantSlug);
 
   // El endpoint de pagos es /v1/payments/{id}, no /preferences
   const baseUrl = "https://api.mercadopago.com/v1";
@@ -203,9 +233,10 @@ export async function getTransaction(paymentId: string): Promise<TransactionResu
  */
 export async function verifyWebhookSignature(
   rawBody: string,
-  signatureHeaders: Record<string, string>
+  signatureHeaders: Record<string, string>,
+  tenantSlug?: string | null
 ): Promise<boolean> {
-  const secret = (await getEffectiveMPConfig()).webhookSecret || "";
+  const secret = (await getEffectiveMPConfig(tenantSlug)).webhookSecret || "";
 
   if (!secret) {
     console.error("[MP] Webhook secret no configurado en Admin > Payment Methods > Configuración de Mercado Pago");

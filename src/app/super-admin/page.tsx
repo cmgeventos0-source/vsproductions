@@ -1974,6 +1974,12 @@ export default function SuperAdminPage() {
                       {pmType === 'wompi' ? (
                         <div className="p-5 rounded-2xl border border-indigo-500/30 bg-indigo-950/20 space-y-4">
                           <h4 className="text-sm font-black text-indigo-300">💳 Credenciales de Wompi</h4>
+                          <div className="rounded-xl border border-indigo-400/20 bg-black/30 p-3 text-xs">
+                            <span className="text-indigo-200 font-bold block mb-1">URL de Eventos (pegar en Wompi → Programadores):</span>
+                            <code className="text-emerald-300 break-all select-all">
+                              {`${typeof window !== 'undefined' ? window.location.origin : 'https://vsproductions.vercel.app'}/api/payments/webhook?tenant=${selectedTenant.slug}`}
+                            </code>
+                          </div>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div className="space-y-1.5">
                               <label className="text-xs font-bold text-gray-300">Entorno</label>
@@ -2027,6 +2033,12 @@ export default function SuperAdminPage() {
                       ) : pmType === 'mercadopago' ? (
                         <div className="p-5 rounded-2xl border border-emerald-500/30 bg-emerald-950/20 space-y-4">
                           <h4 className="text-sm font-black text-emerald-300">💚 Credenciales de Mercado Pago</h4>
+                          <div className="rounded-xl border border-emerald-400/20 bg-black/30 p-3 text-xs">
+                            <span className="text-emerald-200 font-bold block mb-1">URL de Webhook (pegar en Mercado Pago Developers):</span>
+                            <code className="text-emerald-300 break-all select-all">
+                              {`${typeof window !== 'undefined' ? window.location.origin : 'https://vsproductions.vercel.app'}/api/payments/mercadopago/webhook?tenant=${selectedTenant.slug}`}
+                            </code>
+                          </div>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div className="space-y-1.5">
                               <label className="text-xs font-bold text-gray-300">Entorno</label>
