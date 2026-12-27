@@ -479,9 +479,12 @@ export default function SuperAdminPage() {
     }
   }
 
-  async function openTenantManager(tenant: TenantWithMetrics) {
+  async function openTenantManager(
+    tenant: TenantWithMetrics,
+    tab: 'events' | 'payments' | 'users' | 'features' | 'invoices' = 'events'
+  ) {
     setSelectedTenant(tenant)
-    setActiveTab('events')
+    setActiveTab(tab)
     await loadTenantDetails(tenant.id)
   }
 
@@ -1705,6 +1708,13 @@ export default function SuperAdminPage() {
                         title="Entrar como esta empresa"
                       >
                         🔑 Suplantar
+                      </button>
+                      <button
+                        onClick={() => openTenantManager(tenant, 'payments')}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 flex items-center gap-1.5"
+                        title="Gestionar eventos, usuarios y medios de pago"
+                      >
+                        <CreditCard className="w-3.5 h-3.5" /> Medios de Pago
                       </button>
                       <button
                         onClick={() => openEdit(tenant)}
