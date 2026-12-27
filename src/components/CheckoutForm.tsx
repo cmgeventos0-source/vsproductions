@@ -331,13 +331,19 @@ function getGatewayType(method?: PaymentMethod | null): "wompi" | "mercadopago" 
               <div className="grid gap-3 grid-cols-1 sm:grid-cols-2">
                 {paymentMethods.map((method) => {
                   const logoUrl = method.verification_config?.image_url;
+                  const isSelected = selectedMethod === method.id;
                   return (
                     <button
                       key={method.id}
                       type="button"
                       onClick={() => setSelectedMethod(method.id)}
-                      className={`p-4 rounded-xl border text-left transition-all flex items-center gap-3 ${
-                        selectedMethod === method.id
+                      aria-label={method.name}
+                      className={`rounded-xl border transition-all overflow-hidden ${
+                        logoUrl
+                          ? "p-2 h-20 flex items-center justify-center"
+                          : "p-4 text-left flex items-center gap-3"
+                      } ${
+                        isSelected
                           ? "border-purple-500 bg-purple-500/10 ring-1 ring-purple-500"
                           : "border-border bg-surface-2 hover:border-muted"
                       }`}
@@ -347,25 +353,27 @@ function getGatewayType(method?: PaymentMethod | null): "wompi" | "mercadopago" 
                         <img
                           src={logoUrl}
                           alt={method.name}
-                          className="h-10 w-10 rounded-lg object-contain bg-white/5 p-1 shrink-0"
+                          className="h-full w-full object-contain"
                         />
                       ) : (
-                        <span className="text-xl shrink-0">
-                          {method.icon === 'smartphone' && '📱'}
-                          {method.icon === 'banknote' && '🏦'}
-                          {method.icon === 'wallet' && '💰'}
-                          {method.icon === 'credit-card' && '💳'}
-                          {!['smartphone', 'banknote', 'wallet', 'credit-card'].includes(method.icon) && (method.icon || '💳')}
-                        </span>
+                        <>
+                          <span className="text-xl shrink-0">
+                            {method.icon === 'smartphone' && '📱'}
+                            {method.icon === 'banknote' && '🏦'}
+                            {method.icon === 'wallet' && '💰'}
+                            {method.icon === 'credit-card' && '💳'}
+                            {!['smartphone', 'banknote', 'wallet', 'credit-card'].includes(method.icon) && (method.icon || '💳')}
+                          </span>
+                          <div className="min-w-0">
+                            <span className="block font-bold text-white text-sm sm:text-base truncate">
+                              {method.name}
+                            </span>
+                            <span className="text-xs text-muted block mt-0.5">
+                              {method.requires_verification ? 'Verificación manual' : 'Confirmación inmediata'}
+                            </span>
+                          </div>
+                        </>
                       )}
-                      <div className="min-w-0">
-                        <span className="block font-bold text-white text-sm sm:text-base truncate">
-                          {method.name}
-                        </span>
-                        <span className="text-xs text-muted block mt-0.5">
-                          {method.requires_verification ? 'Verificación manual' : 'Confirmación inmediata'}
-                        </span>
-                      </div>
                     </button>
                   );
                 })}
