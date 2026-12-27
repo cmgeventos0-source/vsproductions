@@ -78,10 +78,11 @@ export async function POST(req: Request) {
 
     let allowsMinors = false;
     let maxMinorsPerAdult = 2;
+    let orderTenantId: string | null = null;
 
     const { data: eventFunction } = await adminClient
       .from("event_functions")
-      .select("id, event_id, event:events(id, allows_minors, max_minors_per_adult)")
+      .select("id, event_id, event:events(id, tenant_id, allows_minors, max_minors_per_adult)")
       .eq("id", functionId)
       .maybeSingle();
 
@@ -89,6 +90,23 @@ export async function POST(req: Request) {
       const ev = eventFunction.event as any;
       allowsMinors = Boolean(ev.allows_minors);
       maxMinorsPerAdult = ev.max_minors_per_adult || 2;
+      orderTenantId = ev.tenant_id || null;
+    } else if (eventFunction?.event_id) {
+      const { data: evFallback } = await adminClient
+        .from("events")
+        .select("id, tenant_id")
+        .eq("id", eventFunction.event_id)
+        .maybeSingle();
+      orderTenantId = evFallback?.tenant_id || null;
+    }
+
+    if (!orderTenantId && eventFunction?.event_id) {
+      const { data: evTenant } = await adminClient
+        .from("events")
+        .select("tenant_id")
+        .eq("id", eventFunction.event_id)
+        .maybeSingle();
+      orderTenantId = evTenant?.tenant_id || null;
     }
 
     const rawAdultQty = formData.get("adultQuantity");
@@ -225,6 +243,7 @@ export async function POST(req: Request) {
     const { error: orderError } = await adminClient.from("orders").insert({
       id: orderId,
       user_id: user?.id || null,
+      ...(orderTenantId ? { tenant_id: orderTenantId } : {}),
       email,
       customer_name: customerName,
       customer_phone: phone,
