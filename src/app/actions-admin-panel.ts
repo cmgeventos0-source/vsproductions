@@ -454,3 +454,97 @@ export async function getAdminBoletasByEventAction(eventId: string) {
     return { success: false, error: err?.message || "Error cargando boletas", orders: [] };
   }
 }
+
+export async function getPaymentAnalyticsAction(
+  dateRange: "week" | "month" | "year",
+  tenantSlug?: string | null
+) {
+  try {
+    const actor = await requireAdmin();
+    const resolvedTenantId = await resolveTenantId(actor, tenantSlug);
+    const admin = createAdminClient();
+
+    const now = new Date();
+    const startDate = new Date();
+    if (dateRange === "week") {
+      startDate.setDate(now.getDate() - 7);
+    } else if (dateRange === "month") {
+      startDate.setMonth(now.getMonth() - 1);
+    } else if (dateRange === "year") {
+      startDate.setFullYear(now.getFullYear() - 1);
+    }
+
+    let query = admin
+      .from("orders")
+      .select("id, total, status, payment_method, created_at")
+      .gte("created_at", startDate.toISOString())
+      .lte("created_at", now.toISOString())
+      .order("created_at", { ascending: false });
+
+    if (resolvedTenantId) {
+      query = query.eq("tenant_id", resolvedTenantId);
+    }
+
+    const { data: orders, error } = await query;
+    if (error || !orders) {
+      return { success: false, error: error?.message || "Error cargando estadísticas", stats: null };
+    }
+
+    const stats = {
+      totalRevenue: 0,
+      totalOrders: orders.length,
+      pendingOrders: 0,
+      verifiedOrders: 0,
+      failedOrders: 0,
+      byMethod: {} as Record<string, { count: number; amount: number }>,
+      dailyRevenue: [] as Array<{ date: string; amount: number; orders: number }>,
+    };
+
+    const dailyMap = new Map<string, { amount: number; orders: number }>();
+
+    for (const order of orders) {
+      if (order.status === "paid") {
+        stats.verifiedOrders++;
+        stats.totalRevenue += Number(order.total || 0);
+      } else if (order.status === "pending") {
+        stats.pendingOrders++;
+      } else if (order.status === "failed" || order.status === "rejected" || order.status === "cancelled") {
+        stats.failedOrders++;
+      }
+
+      const method = order.payment_method || "unknown";
+      if (!stats.byMethod[method]) {
+        stats.byMethod[method] = { count: 0, amount: 0 };
+      }
+      stats.byMethod[method].count++;
+      if (order.status === "paid") {
+        stats.byMethod[method].amount += Number(order.total || 0);
+      }
+
+      const date = new Date(order.created_at).toLocaleDateString("es-CO", {
+        timeZone: "America/Bogota",
+      });
+      if (!dailyMap.has(date)) {
+        dailyMap.set(date, { amount: 0, orders: 0 });
+      }
+      const day = dailyMap.get(date)!;
+      day.orders++;
+      if (order.status === "paid") {
+        day.amount += Number(order.total || 0);
+      }
+    }
+
+    stats.dailyRevenue = Array.from(dailyMap.entries()).map(([date, data]) => ({
+      date,
+      ...data,
+    }));
+
+    return { success: true, stats };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Error cargando analytics",
+      stats: null,
+    };
+  }
+}

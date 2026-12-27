@@ -1,9 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import { formatCOP } from '@/lib/format'
 import { BarChart3, TrendingUp, CheckCircle2, Clock, AlertCircle, DollarSign } from 'lucide-react'
+import { getPaymentAnalyticsAction } from '@/app/actions-admin-panel'
 
 type PaymentStats = {
   totalRevenue: number
@@ -25,87 +25,31 @@ export function PaymentAnalytics() {
   }, [dateRange])
 
   async function loadStats() {
+    setLoading(true)
     try {
-      const supabase = createClient()
+      const match =
+        typeof window !== 'undefined'
+          ? window.location.pathname.match(/^\/admin\/([^/]+)/)
+          : null
+      const reserved = new Set([
+        'boletas',
+        'categorias',
+        'eventos',
+        'funciones',
+        'payment-methods',
+        'recintos',
+        'usuarios',
+      ])
+      const tenantSlug =
+        match?.[1] && !reserved.has(match[1]) ? match[1] : null
 
-      // Calcular fechas
-      const now = new Date()
-      let startDate = new Date()
-
-      if (dateRange === 'week') {
-        startDate.setDate(now.getDate() - 7)
-      } else if (dateRange === 'month') {
-        startDate.setMonth(now.getMonth() - 1)
-      } else if (dateRange === 'year') {
-        startDate.setFullYear(now.getFullYear() - 1)
-      }
-
-      // Obtener órdenes en el rango de fecha
-      const { data: orders, error } = await supabase
-        .from('orders')
-        .select('id, total, status, payment_method, created_at')
-        .gte('created_at', startDate.toISOString())
-        .lte('created_at', now.toISOString())
-        .order('created_at', { ascending: false })
-
-      if (error || !orders) {
-        console.error('Error loading stats:', error)
+      const res = await getPaymentAnalyticsAction(dateRange, tenantSlug)
+      if (!res.success || !res.stats) {
+        console.error('Error loading stats:', res.error)
         return
       }
 
-      // Procesar estadísticas
-      const stats: PaymentStats = {
-        totalRevenue: 0,
-        totalOrders: orders.length,
-        pendingOrders: 0,
-        verifiedOrders: 0,
-        failedOrders: 0,
-        byMethod: {},
-        dailyRevenue: [],
-      }
-
-      const dailyMap = new Map<string, { amount: number; orders: number }>()
-
-      orders.forEach((order: any) => {
-        // Contar por estado
-        if (order.status === 'paid') {
-          stats.verifiedOrders++
-          stats.totalRevenue += order.total || 0
-        } else if (order.status === 'pending') {
-          stats.pendingOrders++
-        } else if (order.status === 'failed') {
-          stats.failedOrders++
-        }
-
-        // Contar por método de pago
-        const method = order.payment_method || 'unknown'
-        if (!stats.byMethod[method]) {
-          stats.byMethod[method] = { count: 0, amount: 0 }
-        }
-        stats.byMethod[method].count++
-        if (order.status === 'paid') {
-          stats.byMethod[method].amount += order.total || 0
-        }
-
-        // Agrupar por día
-        const date = new Date(order.created_at).toLocaleDateString('es-CO')
-        if (!dailyMap.has(date)) {
-          dailyMap.set(date, { amount: 0, orders: 0 })
-        }
-        const day = dailyMap.get(date)!
-        day.orders++
-        if (order.status === 'paid') {
-          day.amount += order.total || 0
-        }
-      })
-
-      // Convertir daily map a array
-      stats.dailyRevenue = Array.from(dailyMap.entries()).map(([date, data]) => ({
-        date,
-        ...data,
-      }))
-
-      setStats(stats)
+      setStats(res.stats)
     } catch (error) {
       console.error('Error loading payment analytics:', error)
     } finally {
