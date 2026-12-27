@@ -340,11 +340,11 @@ function getGatewayType(method?: PaymentMethod | null): "wompi" | "mercadopago" 
                       aria-label={method.name}
                       className={`rounded-xl border transition-all overflow-hidden ${
                         logoUrl
-                          ? "p-2 h-20 flex items-center justify-center"
+                          ? "p-0 h-28 w-full flex items-center justify-center"
                           : "p-4 text-left flex items-center gap-3"
                       } ${
                         isSelected
-                          ? "border-purple-500 bg-purple-500/10 ring-1 ring-purple-500"
+                          ? "border-purple-500 bg-purple-500/10 ring-2 ring-purple-500"
                           : "border-border bg-surface-2 hover:border-muted"
                       }`}
                     >
@@ -353,7 +353,7 @@ function getGatewayType(method?: PaymentMethod | null): "wompi" | "mercadopago" 
                         <img
                           src={logoUrl}
                           alt={method.name}
-                          className="h-full w-full object-contain"
+                          className="h-full w-full object-cover"
                         />
                       ) : (
                         <>
