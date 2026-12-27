@@ -2431,7 +2431,7 @@ export async function getSuperAdminDashboardAction() {
   ] = await Promise.all([
     safeQuery(async () => await admin.from("tenants").select("*").order("created_at", { ascending: false })),
     safeQuery(async () => await admin.from("profiles").select("id, tenant_id, role")),
-    safeQuery(async () => await admin.from("events").select("id, tenant_id, is_active")),
+    safeQuery(async () => await admin.from("events").select("id, tenant_id, status")),
     safeQuery(async () => await admin.from("orders").select("id, tenant_id, status, total")),
   ]);
 
@@ -2647,7 +2647,7 @@ export async function getTenantDetailsAction(tenantId: string) {
     ] = await Promise.all([
       admin
         .from("events")
-        .select("id, name, slug, is_active, created_at, category_id")
+        .select("id, name, slug, status, created_at, category_id")
         .eq("tenant_id", tenantId)
         .order("created_at", { ascending: false }),
       admin
@@ -2676,7 +2676,7 @@ export async function getTenantDetailsAction(tenantId: string) {
 
     return {
       success: true,
-      events: events || [],
+      events: (events || []).map((ev: any) => ({ ...ev, is_active: ev.status === "published" })),
       users: users || [],
       paymentMethods: pmErr ? [] : paymentMethods || [],
       invoices: invErr ? [] : invoices || [],
@@ -2693,7 +2693,7 @@ export async function toggleEventStatusFromSuperAdminAction(eventId: string, isA
 
   const { error } = await admin
     .from("events")
-    .update({ is_active: !isActive })
+    .update({ status: !isActive ? "published" : "draft" })
     .eq("id", eventId);
 
   if (error) return { success: false, error: error.message };
