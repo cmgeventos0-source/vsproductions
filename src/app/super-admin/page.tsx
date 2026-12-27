@@ -57,6 +57,7 @@ import {
   getDunningOverviewAction,
   runDunningCheckAction,
   reactivateTenantAction,
+  uploadImageAction,
 } from '../actions'
 
 export const dynamic = 'force-dynamic'
@@ -296,6 +297,7 @@ export default function SuperAdminPage() {
   const [pmHolder, setPmHolder] = useState('')
   const [pmInstructions, setPmInstructions] = useState('')
   const [pmImageUrl, setPmImageUrl] = useState('')
+  const [uploadingPmImage, setUploadingPmImage] = useState(false)
   // Credenciales de pasarelas (Wompi / Mercado Pago)
   const [pmEnv, setPmEnv] = useState<'sandbox' | 'production'>('sandbox')
   const [pmPublicKey, setPmPublicKey] = useState('')
@@ -1976,14 +1978,58 @@ export default function SuperAdminPage() {
                         </div>
                         <div className="space-y-1.5 md:col-span-2">
                           <label className="text-xs font-bold uppercase tracking-wider text-gray-300">
-                            Imagen / Logo del método de pago (URL opcional)
+                            Imagen del medio de pago (opcional)
                           </label>
-                          <input
-                            className="input text-sm py-3 w-full"
-                            placeholder="https://.../logo-wompi.png"
-                            value={pmImageUrl}
-                            onChange={(e) => setPmImageUrl(e.target.value)}
-                          />
+                          {pmImageUrl ? (
+                            <div className="flex items-center gap-3 p-3 rounded-xl border border-white/10 bg-black/30">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={pmImageUrl}
+                                alt="Vista previa"
+                                className="h-14 w-14 rounded-lg object-contain bg-white/5 p-1 border border-white/10"
+                              />
+                              <span className="text-xs text-gray-400 truncate flex-1">{pmImageUrl}</span>
+                              <button
+                                type="button"
+                                onClick={() => setPmImageUrl('')}
+                                className="px-3 py-1.5 rounded-lg bg-red-500/20 text-red-300 hover:bg-red-500/30 text-xs font-bold"
+                              >
+                                Quitar
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-3">
+                              <label className="cursor-pointer rounded-xl border border-purple-500/40 bg-purple-500/15 hover:bg-purple-500/25 px-4 py-3 text-xs font-bold text-purple-200 transition-colors shrink-0">
+                                {uploadingPmImage ? 'Subiendo...' : '📁 Subir imagen'}
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  disabled={uploadingPmImage}
+                                  className="hidden"
+                                  onChange={async (e) => {
+                                    const file = e.target.files?.[0]
+                                    if (!file) return
+                                    setUploadingPmImage(true)
+                                    const res = await uploadImageAction(file)
+                                    setUploadingPmImage(false)
+                                    if (res.success && res.url) {
+                                      setPmImageUrl(res.url)
+                                      showToast('Imagen subida correctamente')
+                                    } else {
+                                      showToast('Error al subir imagen: ' + (res.error || 'Desconocido'))
+                                    }
+                                  }}
+                                />
+                              </label>
+                              <span className="text-xs text-gray-500">o</span>
+                              <input
+                                className="input text-sm py-3 flex-1 min-w-[200px]"
+                                placeholder="Pega una URL de imagen (opcional)"
+                                value={pmImageUrl}
+                                onChange={(e) => setPmImageUrl(e.target.value)}
+                              />
+                            </div>
+                          )}
                         </div>
                       </div>
 
