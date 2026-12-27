@@ -298,6 +298,7 @@ export default function SuperAdminPage() {
   const [pmInstructions, setPmInstructions] = useState('')
   const [pmImageUrl, setPmImageUrl] = useState('')
   const [uploadingPmImage, setUploadingPmImage] = useState(false)
+  const [editingPmId, setEditingPmId] = useState<string | null>(null)
   // Credenciales de pasarelas (Wompi / Mercado Pago)
   const [pmEnv, setPmEnv] = useState<'sandbox' | 'production'>('sandbox')
   const [pmPublicKey, setPmPublicKey] = useState('')
@@ -639,10 +640,54 @@ export default function SuperAdminPage() {
     }
   }
 
+  function resetPmForm() {
+    setEditingPmId(null)
+    setPmName('')
+    setPmType('nequi')
+    setPmAccount('')
+    setPmHolder('')
+    setPmInstructions('')
+    setPmImageUrl('')
+    setPmEnv('sandbox')
+    setPmPublicKey('')
+    setPmPrivateKey('')
+    setPmIntegritySecret('')
+    setPmEventsSecret('')
+    setPmAccessToken('')
+    setPmWebhookSecret('')
+    setPmWebhookUrl('')
+  }
+
+  function startEditPaymentMethod(pm: any) {
+    const cfg = pm.verification_config || {}
+    setEditingPmId(pm.id)
+    setPmName(pm.name || '')
+    setPmType(cfg.type || pm.type || 'other')
+    setPmImageUrl(cfg.image_url || '')
+    setPmAccount(cfg.account_number || '')
+    setPmHolder(cfg.account_owner || '')
+    setPmInstructions(cfg.instructions || '')
+    setPmEnv(cfg.env === 'production' ? 'production' : 'sandbox')
+    setPmPublicKey(cfg.publicKey || '')
+    setPmPrivateKey(cfg.privateKey || '')
+    setPmIntegritySecret(cfg.integritySecret || '')
+    setPmEventsSecret(cfg.eventsSecret || '')
+    setPmAccessToken(cfg.accessToken || '')
+    setPmWebhookSecret(cfg.webhookSecret || '')
+    setPmWebhookUrl(cfg.webhookUrl || '')
+  }
+
   async function handleAddPaymentMethod(e: React.FormEvent) {
     e.preventDefault()
     if (!selectedTenant) return
     setSavingPm(true)
+
+    const existingPm = editingPmId
+      ? (tenantPaymentMethods as any[]).find((p) => p.id === editingPmId)
+      : null
+    const existingEnabled = existingPm
+      ? (typeof existingPm.enabled === 'boolean' ? existingPm.enabled : Boolean(existingPm.is_active))
+      : true
 
     const verificationConfig: Record<string, any> = pmType === 'wompi'
       ? {
@@ -667,30 +712,20 @@ export default function SuperAdminPage() {
         }
 
     const res = await saveTenantPaymentMethodAction(selectedTenant.id, {
+      id: editingPmId || undefined,
       name: pmName,
       type: pmType,
       account_number: pmAccount,
       account_holder: pmHolder,
       instructions: pmInstructions,
-      is_active: true,
+      is_active: existingEnabled,
       verification_config: verificationConfig,
     })
     if (!res.success) {
       showToast('Error: ' + res.error)
     } else {
-      showToast('Medio de pago agregado a ' + selectedTenant.name)
-      setPmName('')
-      setPmAccount('')
-      setPmHolder('')
-      setPmInstructions('')
-      setPmImageUrl('')
-      setPmPublicKey('')
-      setPmPrivateKey('')
-      setPmIntegritySecret('')
-      setPmEventsSecret('')
-      setPmAccessToken('')
-      setPmWebhookSecret('')
-      setPmWebhookUrl('')
+      showToast(editingPmId ? 'Medio de pago actualizado' : 'Medio de pago agregado a ' + selectedTenant.name)
+      resetPmForm()
       await loadTenantDetails(selectedTenant.id)
     }
     setSavingPm(false)
@@ -1939,7 +1974,7 @@ export default function SuperAdminPage() {
                     >
                       <div>
                         <h3 className="text-lg font-black text-white">
-                          Agregar Medio de Pago para {selectedTenant.name}
+                          {editingPmId ? `Editar Medio de Pago` : `Agregar Medio de Pago para ${selectedTenant.name}`}
                         </h3>
                         <p className="text-sm text-gray-400 mt-0.5">
                           Elige el tipo de medio de pago: el formulario cambia automáticamente según si es transferencia manual, Wompi o Mercado Pago.
@@ -2184,14 +2219,29 @@ export default function SuperAdminPage() {
                         </div>
                       )}
 
-                      <button
-                        type="submit"
-                        disabled={savingPm}
-                        className="btn-primary text-sm py-3 px-6 flex items-center gap-2 font-bold"
-                      >
-                        <Plus className="w-4 h-4" />
-                        {savingPm ? 'Guardando...' : 'Agregar Medio de Pago'}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          type="submit"
+                          disabled={savingPm}
+                          className="btn-primary text-sm py-3 px-6 flex items-center gap-2 font-bold"
+                        >
+                          {editingPmId ? <Pencil className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                          {savingPm
+                            ? 'Guardando...'
+                            : editingPmId
+                            ? 'Guardar Cambios'
+                            : 'Agregar Medio de Pago'}
+                        </button>
+                        {editingPmId && (
+                          <button
+                            type="button"
+                            onClick={resetPmForm}
+                            className="px-5 py-3 rounded-xl text-sm font-bold bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300"
+                          >
+                            Cancelar
+                          </button>
+                        )}
+                      </div>
                     </form>
 
                     <div className="space-y-3">
@@ -2239,6 +2289,13 @@ export default function SuperAdminPage() {
                                 </p>
                               </div>
                               <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => startEditPaymentMethod(pm)}
+                                  className="px-3.5 py-2 rounded-xl text-xs font-bold bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 border border-purple-500/30 flex items-center gap-1.5"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" /> Editar
+                                </button>
                                 <button
                                   onClick={() => handleTogglePaymentMethod(pm)}
                                   className="px-4 py-2 rounded-xl text-xs font-bold bg-white/5 hover:bg-white/10 border border-white/10"
