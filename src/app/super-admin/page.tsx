@@ -295,6 +295,7 @@ export default function SuperAdminPage() {
   const [pmAccount, setPmAccount] = useState('')
   const [pmHolder, setPmHolder] = useState('')
   const [pmInstructions, setPmInstructions] = useState('')
+  const [pmImageUrl, setPmImageUrl] = useState('')
   // Credenciales de pasarelas (Wompi / Mercado Pago)
   const [pmEnv, setPmEnv] = useState<'sandbox' | 'production'>('sandbox')
   const [pmPublicKey, setPmPublicKey] = useState('')
@@ -641,24 +642,27 @@ export default function SuperAdminPage() {
     if (!selectedTenant) return
     setSavingPm(true)
 
-    let verificationConfig: Record<string, any> = {}
-    if (pmType === 'wompi') {
-      verificationConfig = {
-        env: pmEnv,
-        publicKey: pmPublicKey.trim(),
-        privateKey: pmPrivateKey.trim(),
-        integritySecret: pmIntegritySecret.trim(),
-        eventsSecret: pmEventsSecret.trim(),
-      }
-    } else if (pmType === 'mercadopago') {
-      verificationConfig = {
-        env: pmEnv,
-        accessToken: pmAccessToken.trim(),
-        publicKey: pmPublicKey.trim(),
-        webhookSecret: pmWebhookSecret.trim(),
-        webhookUrl: pmWebhookUrl.trim(),
-      }
-    }
+    const verificationConfig: Record<string, any> = pmType === 'wompi'
+      ? {
+          env: pmEnv,
+          publicKey: pmPublicKey.trim(),
+          privateKey: pmPrivateKey.trim(),
+          integritySecret: pmIntegritySecret.trim(),
+          eventsSecret: pmEventsSecret.trim(),
+          ...(pmImageUrl.trim() ? { image_url: pmImageUrl.trim() } : {}),
+        }
+      : pmType === 'mercadopago'
+      ? {
+          env: pmEnv,
+          accessToken: pmAccessToken.trim(),
+          publicKey: pmPublicKey.trim(),
+          webhookSecret: pmWebhookSecret.trim(),
+          webhookUrl: pmWebhookUrl.trim(),
+          ...(pmImageUrl.trim() ? { image_url: pmImageUrl.trim() } : {}),
+        }
+      : {
+          ...(pmImageUrl.trim() ? { image_url: pmImageUrl.trim() } : {}),
+        }
 
     const res = await saveTenantPaymentMethodAction(selectedTenant.id, {
       name: pmName,
@@ -677,6 +681,7 @@ export default function SuperAdminPage() {
       setPmAccount('')
       setPmHolder('')
       setPmInstructions('')
+      setPmImageUrl('')
       setPmPublicKey('')
       setPmPrivateKey('')
       setPmIntegritySecret('')
@@ -1969,6 +1974,17 @@ export default function SuperAdminPage() {
                             <option value="other">Otro (Transferencia / Efectivo)</option>
                           </select>
                         </div>
+                        <div className="space-y-1.5 md:col-span-2">
+                          <label className="text-xs font-bold uppercase tracking-wider text-gray-300">
+                            Imagen / Logo del método de pago (URL opcional)
+                          </label>
+                          <input
+                            className="input text-sm py-3 w-full"
+                            placeholder="https://.../logo-wompi.png"
+                            value={pmImageUrl}
+                            onChange={(e) => setPmImageUrl(e.target.value)}
+                          />
+                        </div>
                       </div>
 
                       {pmType === 'wompi' ? (
@@ -2150,7 +2166,12 @@ export default function SuperAdminPage() {
                             >
                               <div>
                                 <div className="flex items-center gap-2.5">
-                                  <span className="text-lg">{pm.icon || (isGateway ? '💳' : '🏦')}</span>
+                                  {cfg.image_url ? (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img src={cfg.image_url} alt={pm.name} className="h-7 w-7 rounded object-contain bg-white/5 p-0.5" />
+                                  ) : (
+                                    <span className="text-lg">{pm.icon || (isGateway ? '💳' : '🏦')}</span>
+                                  )}
                                   <span className="font-bold text-base text-white">{pm.name}</span>
                                   <span className="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase bg-purple-500/20 text-purple-300">
                                     {type}

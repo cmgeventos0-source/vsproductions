@@ -46,11 +46,29 @@ export default function CheckoutForm({
   const [promoCode, setPromoCode] = useState("");
   const [copiedNumber, setCopiedNumber] = useState(false);
 
-  // Cargar métodos de pago disponibles
+function getGatewayType(method?: PaymentMethod | null): "wompi" | "mercadopago" | null {
+  if (!method) return null;
+  const cfgType = String(method.verification_config?.type || "").toLowerCase();
+  const idLower = String(method.id || "").toLowerCase();
+  const nameLower = String(method.name || "").toLowerCase();
+  if (cfgType === "wompi" || idLower.includes("wompi") || nameLower.includes("wompi")) return "wompi";
+  if (cfgType === "mercadopago" || idLower.includes("mercadopago") || nameLower.includes("mercado pago") || nameLower.includes("mercadopago")) return "mercadopago";
+  return null;
+}
+
+  // Cargar métodos de pago disponibles (filtrados por la empresa del evento)
   useEffect(() => {
     async function loadPaymentMethods() {
       try {
-        const res = await fetch("/api/admin/payment-methods");
+        const params = new URLSearchParams();
+        if (eventFunction?.event?.tenant_id) {
+          params.set("tenantId", eventFunction.event.tenant_id);
+        }
+        if (eventFunction?.id) {
+          params.set("functionId", eventFunction.id);
+        }
+        const query = params.toString();
+        const res = await fetch(`/api/admin/payment-methods${query ? `?${query}` : ""}`);
         if (res.ok) {
           const methods = await res.json();
           const enabledMethods = methods.filter((m: PaymentMethod) => m.enabled);
@@ -66,7 +84,7 @@ export default function CheckoutForm({
       }
     }
     loadPaymentMethods();
-  }, []);
+  }, [eventFunction?.id, eventFunction?.event?.tenant_id]);
 
   const [customQty, setCustomQty] = useState<number>(initialQuantity || 1);
   const [minorQty, setMinorQty] = useState<number>(initialMinorQuantity || 0);
@@ -154,8 +172,10 @@ export default function CheckoutForm({
 
       if (result.success) {
         // Métodos de pago con redirección a checkout externo
-        if (selectedMethod === "wompi" || selectedMethod === "mercadopago") {
-          const endpoint = selectedMethod === "wompi" ? "/api/payments/wompi" : "/api/payments/mercadopago";
+        const selectedObj = paymentMethods.find((m) => m.id === selectedMethod);
+        const gatewayType = getGatewayType(selectedObj);
+        if (gatewayType === "wompi" || gatewayType === "mercadopago") {
+          const endpoint = gatewayType === "wompi" ? "/api/payments/wompi" : "/api/payments/mercadopago";
           const res = await fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -166,7 +186,7 @@ export default function CheckoutForm({
             window.location.href = paymentData.url;
             return;
           } else {
-            throw new Error(paymentData.error || `Error al conectar con ${selectedMethod === "wompi" ? "Wompi" : "Mercado Pago"}`);
+            throw new Error(paymentData.error || `Error al conectar con ${gatewayType === "wompi" ? "Wompi" : "Mercado Pago"}`);
           }
         } else {
           // Métodos manuales (transferencia, efectivo, etc.) - mostrar confirmación
@@ -309,29 +329,46 @@ export default function CheckoutForm({
               <div className="text-center py-4 text-gray-400">Cargando métodos de pago...</div>
             ) : paymentMethods.length > 0 ? (
               <div className="grid gap-3 grid-cols-1 sm:grid-cols-2">
-                {paymentMethods.map((method) => (
-                  <button
-                    key={method.id}
-                    type="button"
-                    onClick={() => setSelectedMethod(method.id)}
-                    className={`p-4 rounded-xl border text-left transition-all ${
-                      selectedMethod === method.id
-                        ? "border-purple-500 bg-purple-500/10 ring-1 ring-purple-500"
-                        : "border-border bg-surface-2 hover:border-muted"
-                    }`}
-                  >
-                    <span className="block font-bold text-white text-sm sm:text-base">
-                      {method.icon === 'smartphone' && '📱'}
-                      {method.icon === 'banknote' && '🏦'}
-                      {method.icon === 'wallet' && '💰'}
-                      {method.icon === 'credit-card' && '💳'}
-                      {' '}{method.name}
-                    </span>
-                    <span className="text-xs text-muted block mt-0.5">
-                      {method.requires_verification ? 'Verificación manual' : 'Confirmación inmediata'}
-                    </span>
-                  </button>
-                ))}
+                {paymentMethods.map((method) => {
+                  const logoUrl = method.verification_config?.image_url;
+                  return (
+                    <button
+                      key={method.id}
+                      type="button"
+                      onClick={() => setSelectedMethod(method.id)}
+                      className={`p-4 rounded-xl border text-left transition-all flex items-center gap-3 ${
+                        selectedMethod === method.id
+                          ? "border-purple-500 bg-purple-500/10 ring-1 ring-purple-500"
+                          : "border-border bg-surface-2 hover:border-muted"
+                      }`}
+                    >
+                      {logoUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={logoUrl}
+                          alt={method.name}
+                          className="h-10 w-10 rounded-lg object-contain bg-white/5 p-1 shrink-0"
+                        />
+                      ) : (
+                        <span className="text-xl shrink-0">
+                          {method.icon === 'smartphone' && '📱'}
+                          {method.icon === 'banknote' && '🏦'}
+                          {method.icon === 'wallet' && '💰'}
+                          {method.icon === 'credit-card' && '💳'}
+                          {!['smartphone', 'banknote', 'wallet', 'credit-card'].includes(method.icon) && (method.icon || '💳')}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <span className="block font-bold text-white text-sm sm:text-base truncate">
+                          {method.name}
+                        </span>
+                        <span className="text-xs text-muted block mt-0.5">
+                          {method.requires_verification ? 'Verificación manual' : 'Confirmación inmediata'}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             ) : (
               <div className="text-center py-4 text-red-400">No hay métodos de pago disponibles</div>
@@ -340,7 +377,8 @@ export default function CheckoutForm({
             {/* Instrucciones según el método */}
             {selectedMethod && (() => {
               const currentMethodObj = paymentMethods.find(m => m.id === selectedMethod);
-              const isGatewayMethod = selectedMethod === "wompi" || selectedMethod === "mercadopago";
+              const gatewayType = getGatewayType(currentMethodObj);
+              const isGatewayMethod = gatewayType !== null || !currentMethodObj?.requires_verification;
               const config = currentMethodObj?.verification_config || {};
               const accountNumber = config.account_number || "310 987 6543";
               const accountType = config.account_type || currentMethodObj?.name || "Cuenta";
@@ -352,7 +390,7 @@ export default function CheckoutForm({
                 return (
                   <div className="mt-4 rounded-2xl border border-purple-500/30 bg-purple-500/10 p-4 sm:p-5 space-y-4">
                     <div className="flex items-center gap-2">
-                      <span className="text-2xl">{selectedMethod === "wompi" ? "💳" : "💚"}</span>
+                      <span className="text-2xl">{gatewayType === "mercadopago" ? "💚" : "💳"}</span>
                       <span className="text-sm font-bold text-purple-300">
                         Serás redirigido a <strong className="text-white">{currentMethodObj?.name}</strong> para completar el pago de forma segura.
                       </span>

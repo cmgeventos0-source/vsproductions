@@ -1,8 +1,47 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { NextRequest, NextResponse } from 'next/server'
 
-export async function GET(_req: NextRequest) {
+export async function GET(req: NextRequest) {
   const supabase = createAdminClient()
+  const { searchParams } = new URL(req.url)
+  let tenantId = searchParams.get('tenantId')?.trim() || ''
+  const functionId = searchParams.get('functionId')?.trim() || ''
+
+  if (!tenantId && functionId) {
+    const { data: fn } = await supabase
+      .from('event_functions')
+      .select('id, event_id, event:events(tenant_id)')
+      .eq('id', functionId)
+      .maybeSingle()
+
+    const ev = fn?.event as any
+    tenantId = ev?.tenant_id || ''
+    if (!tenantId && fn?.event_id) {
+      const { data: evRow } = await supabase
+        .from('events')
+        .select('tenant_id')
+        .eq('id', fn.event_id)
+        .maybeSingle()
+      tenantId = evRow?.tenant_id || ''
+    }
+  }
+
+  if (tenantId) {
+    const { data: tenantMethods, error: tenantErr } = await supabase
+      .from('payment_methods')
+      .select('*')
+      .eq('tenant_id', tenantId)
+      .order('display_order', { ascending: true })
+
+    if (tenantErr) {
+      return NextResponse.json({ error: tenantErr.message }, { status: 500 })
+    }
+
+    // Si la empresa tiene sus propios métodos configurados, mostrar SOLO los de esa empresa
+    if (tenantMethods && tenantMethods.length > 0) {
+      return NextResponse.json(tenantMethods)
+    }
+  }
 
   const { data, error } = await supabase
     .from('payment_methods')
