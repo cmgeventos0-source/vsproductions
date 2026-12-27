@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAppConfig } from '@/app/actions';
-import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { createTransaction } from '@/domains/payments/service';
 
 export async function POST(request: Request) {
@@ -10,7 +10,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Falta orderId' }, { status: 400 });
     }
 
-    const supabase = await createClient();
+    const supabase = createAdminClient();
     const { data: order, error: orderErr } = await supabase
       .from('orders')
       .select('id, total, payment_ref, payment_method, customer_name, email, customer_phone')
