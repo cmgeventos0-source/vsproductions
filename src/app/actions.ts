@@ -2719,33 +2719,69 @@ export async function saveTenantPaymentMethodAction(
     account_holder?: string;
     instructions?: string;
     is_active?: boolean;
+    verification_config?: Record<string, any>;
   }
 ) {
-  await requireSuperAdmin();
-  const admin = createAdminClient();
+  try {
+    await requireSuperAdmin();
+    const admin = createAdminClient();
 
-  const payload = {
-    tenant_id: tenantId,
-    name: data.name.trim(),
-    type: data.type,
-    account_number: data.account_number?.trim() || null,
-    account_holder: data.account_holder?.trim() || null,
-    instructions: data.instructions?.trim() || null,
-    is_active: data.is_active ?? true,
-  };
+    const isGateway = data.type === "wompi" || data.type === "mercadopago";
+    const iconMap: Record<string, string> = {
+      nequi: "💜",
+      daviplata: "🔴",
+      bancolombia: "🟡",
+      wompi: "💳",
+      mercadopago: "💚",
+      other: "🏦",
+    };
 
-  if (data.id) {
-    const { error } = await admin
-      .from("payment_methods")
-      .update(payload)
-      .eq("id", data.id);
-    if (error) return { success: false, error: error.message };
-  } else {
-    const { error } = await admin.from("payment_methods").insert([payload]);
-    if (error) return { success: false, error: error.message };
+    const verificationConfig: Record<string, any> = {
+      type: data.type,
+      ...(data.verification_config || {}),
+    };
+    if (!isGateway) {
+      if (data.account_number !== undefined) verificationConfig.account_number = data.account_number.trim();
+      if (data.account_holder !== undefined) verificationConfig.account_owner = data.account_holder.trim();
+      if (data.instructions !== undefined) verificationConfig.instructions = data.instructions.trim();
+    }
+
+    const enabled = data.is_active ?? true;
+
+    if (data.id) {
+      const { error } = await admin
+        .from("payment_methods")
+        .update({
+          name: data.name.trim(),
+          icon: iconMap[data.type] || "🏦",
+          enabled,
+          requires_verification: !isGateway,
+          verification_config: verificationConfig,
+        })
+        .eq("id", data.id);
+      if (error) return { success: false, error: error.message };
+    } else {
+      const shortTenant = tenantId.split("-")[0];
+      const newId = `${shortTenant}_${data.type}_${Date.now().toString(36)}`;
+      const { error } = await admin.from("payment_methods").insert([
+        {
+          id: newId,
+          tenant_id: tenantId,
+          name: data.name.trim(),
+          icon: iconMap[data.type] || "🏦",
+          enabled,
+          requires_verification: !isGateway,
+          verification_config: verificationConfig,
+          display_order: 0,
+        },
+      ]);
+      if (error) return { success: false, error: error.message };
+    }
+
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Error guardando medio de pago" };
   }
-
-  return { success: true };
 }
 
 export async function deleteTenantPaymentMethodAction(methodId: string) {

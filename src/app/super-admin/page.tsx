@@ -295,6 +295,15 @@ export default function SuperAdminPage() {
   const [pmAccount, setPmAccount] = useState('')
   const [pmHolder, setPmHolder] = useState('')
   const [pmInstructions, setPmInstructions] = useState('')
+  // Credenciales de pasarelas (Wompi / Mercado Pago)
+  const [pmEnv, setPmEnv] = useState<'sandbox' | 'production'>('sandbox')
+  const [pmPublicKey, setPmPublicKey] = useState('')
+  const [pmPrivateKey, setPmPrivateKey] = useState('')
+  const [pmIntegritySecret, setPmIntegritySecret] = useState('')
+  const [pmEventsSecret, setPmEventsSecret] = useState('')
+  const [pmAccessToken, setPmAccessToken] = useState('')
+  const [pmWebhookSecret, setPmWebhookSecret] = useState('')
+  const [pmWebhookUrl, setPmWebhookUrl] = useState('')
   const [savingPm, setSavingPm] = useState(false)
 
   // Formulario de factura manual
@@ -631,6 +640,26 @@ export default function SuperAdminPage() {
     e.preventDefault()
     if (!selectedTenant) return
     setSavingPm(true)
+
+    let verificationConfig: Record<string, any> = {}
+    if (pmType === 'wompi') {
+      verificationConfig = {
+        env: pmEnv,
+        publicKey: pmPublicKey.trim(),
+        privateKey: pmPrivateKey.trim(),
+        integritySecret: pmIntegritySecret.trim(),
+        eventsSecret: pmEventsSecret.trim(),
+      }
+    } else if (pmType === 'mercadopago') {
+      verificationConfig = {
+        env: pmEnv,
+        accessToken: pmAccessToken.trim(),
+        publicKey: pmPublicKey.trim(),
+        webhookSecret: pmWebhookSecret.trim(),
+        webhookUrl: pmWebhookUrl.trim(),
+      }
+    }
+
     const res = await saveTenantPaymentMethodAction(selectedTenant.id, {
       name: pmName,
       type: pmType,
@@ -638,6 +667,7 @@ export default function SuperAdminPage() {
       account_holder: pmHolder,
       instructions: pmInstructions,
       is_active: true,
+      verification_config: verificationConfig,
     })
     if (!res.success) {
       showToast('Error: ' + res.error)
@@ -647,26 +677,36 @@ export default function SuperAdminPage() {
       setPmAccount('')
       setPmHolder('')
       setPmInstructions('')
+      setPmPublicKey('')
+      setPmPrivateKey('')
+      setPmIntegritySecret('')
+      setPmEventsSecret('')
+      setPmAccessToken('')
+      setPmWebhookSecret('')
+      setPmWebhookUrl('')
       await loadTenantDetails(selectedTenant.id)
     }
     setSavingPm(false)
   }
 
-  async function handleTogglePaymentMethod(pm: TenantPaymentMethod) {
+  async function handleTogglePaymentMethod(pm: any) {
     if (!selectedTenant) return
+    const cfg = pm.verification_config || {}
+    const currentEnabled = typeof pm.enabled === 'boolean' ? pm.enabled : Boolean(pm.is_active)
     const res = await saveTenantPaymentMethodAction(selectedTenant.id, {
       id: pm.id,
       name: pm.name,
-      type: pm.type,
-      account_number: pm.account_number || undefined,
-      account_holder: pm.account_holder || undefined,
-      instructions: pm.instructions || undefined,
-      is_active: !pm.is_active,
+      type: cfg.type || pm.type || 'other',
+      account_number: cfg.account_number || pm.account_number || undefined,
+      account_holder: cfg.account_owner || pm.account_holder || undefined,
+      instructions: cfg.instructions || pm.instructions || undefined,
+      is_active: !currentEnabled,
+      verification_config: cfg,
     })
     if (!res.success) {
       showToast('Error: ' + res.error)
     } else {
-      showToast(pm.is_active ? 'Medio de pago desactivado' : 'Medio de pago activado')
+      showToast(currentEnabled ? 'Medio de pago desactivado' : 'Medio de pago activado')
       await loadTenantDetails(selectedTenant.id)
     }
   }
@@ -1759,23 +1799,23 @@ export default function SuperAdminPage() {
 
         {/* Panel de Administración de Empresa Seleccionada */}
         {selectedTenant && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-            <div className="glass-card w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
-              <div className="p-5 border-b border-white/10 flex items-center justify-between">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 sm:p-6">
+            <div className="glass-card w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden rounded-3xl border border-white/15">
+              <div className="px-6 py-5 border-b border-white/10 flex items-center justify-between">
                 <div>
-                  <h2 className="text-xl font-black flex items-center gap-2">
-                    <Building2 className="w-5 h-5 text-purple-400" />
+                  <h2 className="text-2xl font-black flex items-center gap-2.5">
+                    <Building2 className="w-6 h-6 text-purple-400" />
                     {selectedTenant.name}
                   </h2>
-                  <p className="text-xs text-gray-400">
-                    Configuración exclusiva de Super Admin · Slug: {selectedTenant.slug}
+                  <p className="text-sm text-gray-400 mt-0.5">
+                    Configuración exclusiva de Super Admin · Slug: <code className="text-purple-300">{selectedTenant.slug}</code>
                   </p>
                 </div>
                 <button
                   onClick={() => setSelectedTenant(null)}
-                  className="p-2 rounded-lg hover:bg-white/10 text-gray-400 hover:text-white"
+                  className="p-2.5 rounded-xl hover:bg-white/10 text-gray-400 hover:text-white"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-6 h-6" />
                 </button>
               </div>
 
@@ -1885,108 +1925,257 @@ export default function SuperAdminPage() {
                     )}
                   </div>
                 ) : activeTab === 'payments' ? (
-                  <div className="space-y-5">
+                  <div className="space-y-6">
                     <form
                       onSubmit={handleAddPaymentMethod}
-                      className="p-4 rounded-xl bg-white/[0.03] border border-white/10 space-y-3"
+                      className="p-6 rounded-2xl bg-white/[0.03] border border-white/10 space-y-5"
                     >
-                      <h3 className="text-sm font-bold">Agregar Medio de Pago para {selectedTenant.name}</h3>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <input
-                          className="input text-xs"
-                          placeholder="Nombre (Ej: Nequi Principal)"
-                          value={pmName}
-                          onChange={(e) => setPmName(e.target.value)}
-                          required
-                        />
-                        <select
-                          className="input text-xs"
-                          value={pmType}
-                          onChange={(e) => setPmType(e.target.value)}
-                        >
-                          <option value="nequi">Nequi</option>
-                          <option value="daviplata">Daviplata</option>
-                          <option value="bancolombia">Bancolombia</option>
-                          <option value="wompi">Wompi</option>
-                          <option value="mercadopago">MercadoPago</option>
-                          <option value="other">Otro</option>
-                        </select>
-                        <input
-                          className="input text-xs"
-                          placeholder="Número de cuenta / teléfono"
-                          value={pmAccount}
-                          onChange={(e) => setPmAccount(e.target.value)}
-                        />
-                        <input
-                          className="input text-xs"
-                          placeholder="Titular de la cuenta"
-                          value={pmHolder}
-                          onChange={(e) => setPmHolder(e.target.value)}
-                        />
+                      <div>
+                        <h3 className="text-lg font-black text-white">
+                          Agregar Medio de Pago para {selectedTenant.name}
+                        </h3>
+                        <p className="text-sm text-gray-400 mt-0.5">
+                          Elige el tipo de medio de pago: el formulario cambia automáticamente según si es transferencia manual, Wompi o Mercado Pago.
+                        </p>
                       </div>
-                      <input
-                        className="input text-xs w-full"
-                        placeholder="Instrucciones para el comprador (opcional)"
-                        value={pmInstructions}
-                        onChange={(e) => setPmInstructions(e.target.value)}
-                      />
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-bold uppercase tracking-wider text-gray-300">
+                            Nombre visible *
+                          </label>
+                          <input
+                            className="input text-sm py-3 w-full"
+                            placeholder="Ej: Nequi Principal / Wompi / Mercado Pago"
+                            value={pmName}
+                            onChange={(e) => setPmName(e.target.value)}
+                            required
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-bold uppercase tracking-wider text-gray-300">
+                            Tipo de medio *
+                          </label>
+                          <select
+                            className="input text-sm py-3 w-full"
+                            value={pmType}
+                            onChange={(e) => setPmType(e.target.value)}
+                          >
+                            <option value="nequi">Nequi (Transferencia)</option>
+                            <option value="daviplata">Daviplata (Transferencia)</option>
+                            <option value="bancolombia">Bancolombia (Transferencia)</option>
+                            <option value="wompi">Wompi (Pasarela automática)</option>
+                            <option value="mercadopago">Mercado Pago (Pasarela automática)</option>
+                            <option value="other">Otro (Transferencia / Efectivo)</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      {pmType === 'wompi' ? (
+                        <div className="p-5 rounded-2xl border border-indigo-500/30 bg-indigo-950/20 space-y-4">
+                          <h4 className="text-sm font-black text-indigo-300">💳 Credenciales de Wompi</h4>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="space-y-1.5">
+                              <label className="text-xs font-bold text-gray-300">Entorno</label>
+                              <select
+                                className="input text-sm py-3 w-full"
+                                value={pmEnv}
+                                onChange={(e) => setPmEnv(e.target.value as 'sandbox' | 'production')}
+                              >
+                                <option value="sandbox">Sandbox (Pruebas)</option>
+                                <option value="production">Producción (Real)</option>
+                              </select>
+                            </div>
+                            <div className="space-y-1.5">
+                              <label className="text-xs font-bold text-gray-300">Public Key (pub_...)</label>
+                              <input
+                                className="input text-sm py-3 w-full font-mono"
+                                placeholder="pub_test_... o pub_prod_..."
+                                value={pmPublicKey}
+                                onChange={(e) => setPmPublicKey(e.target.value)}
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                              <label className="text-xs font-bold text-gray-300">Private Key (prv_...)</label>
+                              <input
+                                className="input text-sm py-3 w-full font-mono"
+                                placeholder="prv_test_... o prv_prod_..."
+                                value={pmPrivateKey}
+                                onChange={(e) => setPmPrivateKey(e.target.value)}
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                              <label className="text-xs font-bold text-gray-300">Integrity Secret</label>
+                              <input
+                                className="input text-sm py-3 w-full font-mono"
+                                placeholder="test_integrity_... o prod_integrity_..."
+                                value={pmIntegritySecret}
+                                onChange={(e) => setPmIntegritySecret(e.target.value)}
+                              />
+                            </div>
+                            <div className="space-y-1.5 md:col-span-2">
+                              <label className="text-xs font-bold text-gray-300">Events Secret (Webhook)</label>
+                              <input
+                                className="input text-sm py-3 w-full font-mono"
+                                placeholder="test_events_... o prod_events_..."
+                                value={pmEventsSecret}
+                                onChange={(e) => setPmEventsSecret(e.target.value)}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ) : pmType === 'mercadopago' ? (
+                        <div className="p-5 rounded-2xl border border-emerald-500/30 bg-emerald-950/20 space-y-4">
+                          <h4 className="text-sm font-black text-emerald-300">💚 Credenciales de Mercado Pago</h4>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="space-y-1.5">
+                              <label className="text-xs font-bold text-gray-300">Entorno</label>
+                              <select
+                                className="input text-sm py-3 w-full"
+                                value={pmEnv}
+                                onChange={(e) => setPmEnv(e.target.value as 'sandbox' | 'production')}
+                              >
+                                <option value="sandbox">Sandbox (Pruebas)</option>
+                                <option value="production">Producción (Real)</option>
+                              </select>
+                            </div>
+                            <div className="space-y-1.5">
+                              <label className="text-xs font-bold text-gray-300">Public Key</label>
+                              <input
+                                className="input text-sm py-3 w-full font-mono"
+                                placeholder="TEST-... o APP_USR-..."
+                                value={pmPublicKey}
+                                onChange={(e) => setPmPublicKey(e.target.value)}
+                              />
+                            </div>
+                            <div className="space-y-1.5 md:col-span-2">
+                              <label className="text-xs font-bold text-gray-300">Access Token *</label>
+                              <input
+                                className="input text-sm py-3 w-full font-mono"
+                                placeholder="TEST-... o APP_USR-..."
+                                value={pmAccessToken}
+                                onChange={(e) => setPmAccessToken(e.target.value)}
+                                required
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                              <label className="text-xs font-bold text-gray-300">Webhook Secret</label>
+                              <input
+                                className="input text-sm py-3 w-full font-mono"
+                                placeholder="whsec_..."
+                                value={pmWebhookSecret}
+                                onChange={(e) => setPmWebhookSecret(e.target.value)}
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                              <label className="text-xs font-bold text-gray-300">Webhook URL</label>
+                              <input
+                                className="input text-sm py-3 w-full font-mono"
+                                placeholder="https://tudominio.com/api/payments/mercadopago/webhook"
+                                value={pmWebhookUrl}
+                                onChange={(e) => setPmWebhookUrl(e.target.value)}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-1.5">
+                            <label className="text-xs font-bold text-gray-300">Número de cuenta / teléfono</label>
+                            <input
+                              className="input text-sm py-3 w-full"
+                              placeholder="Ej: 300 123 4567"
+                              value={pmAccount}
+                              onChange={(e) => setPmAccount(e.target.value)}
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <label className="text-xs font-bold text-gray-300">Titular de la cuenta</label>
+                            <input
+                              className="input text-sm py-3 w-full"
+                              placeholder="Nombre completo o empresa"
+                              value={pmHolder}
+                              onChange={(e) => setPmHolder(e.target.value)}
+                            />
+                          </div>
+                          <div className="space-y-1.5 md:col-span-2">
+                            <label className="text-xs font-bold text-gray-300">Instrucciones para el comprador (opcional)</label>
+                            <input
+                              className="input text-sm py-3 w-full"
+                              placeholder="Ej: Envía el comprobante después de transferir"
+                              value={pmInstructions}
+                              onChange={(e) => setPmInstructions(e.target.value)}
+                            />
+                          </div>
+                        </div>
+                      )}
+
                       <button
                         type="submit"
                         disabled={savingPm}
-                        className="btn-primary text-xs py-2 px-4 flex items-center gap-1.5"
+                        className="btn-primary text-sm py-3 px-6 flex items-center gap-2 font-bold"
                       >
-                        <Plus className="w-3.5 h-3.5" />
+                        <Plus className="w-4 h-4" />
                         {savingPm ? 'Guardando...' : 'Agregar Medio de Pago'}
                       </button>
                     </form>
 
-                    <div className="space-y-2">
+                    <div className="space-y-3">
                       {tenantPaymentMethods.length === 0 ? (
                         <p className="text-sm text-gray-400 text-center py-6">
                           No hay medios de pago configurados para esta empresa.
                         </p>
                       ) : (
-                        tenantPaymentMethods.map((pm) => (
-                          <div
-                            key={pm.id}
-                            className="p-4 rounded-xl bg-white/[0.03] border border-white/10 flex flex-wrap items-center justify-between gap-3"
-                          >
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-bold text-sm">{pm.name}</span>
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-purple-500/20 text-purple-300">
-                                  {pm.type}
-                                </span>
-                                <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                    pm.is_active
-                                      ? 'bg-emerald-500/10 text-emerald-400'
-                                      : 'bg-red-500/10 text-red-400'
-                                  }`}
-                                >
-                                  {pm.is_active ? 'Activo' : 'Inactivo'}
-                                </span>
+                        tenantPaymentMethods.map((pm: any) => {
+                          const cfg = pm.verification_config || {}
+                          const type = cfg.type || pm.type || 'other'
+                          const isEnabled = typeof pm.enabled === 'boolean' ? pm.enabled : Boolean(pm.is_active)
+                          const isGateway = type === 'wompi' || type === 'mercadopago'
+                          return (
+                            <div
+                              key={pm.id}
+                              className="p-5 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-wrap items-center justify-between gap-4"
+                            >
+                              <div>
+                                <div className="flex items-center gap-2.5">
+                                  <span className="text-lg">{pm.icon || (isGateway ? '💳' : '🏦')}</span>
+                                  <span className="font-bold text-base text-white">{pm.name}</span>
+                                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase bg-purple-500/20 text-purple-300">
+                                    {type}
+                                  </span>
+                                  <span
+                                    className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                                      isEnabled
+                                        ? 'bg-emerald-500/10 text-emerald-400'
+                                        : 'bg-red-500/10 text-red-400'
+                                    }`}
+                                  >
+                                    {isEnabled ? 'Activo' : 'Inactivo'}
+                                  </span>
+                                </div>
+                                <p className="text-sm text-gray-400 mt-1.5">
+                                  {isGateway
+                                    ? `Entorno: ${cfg.env || 'sandbox'} · Public Key: ${cfg.publicKey ? cfg.publicKey.slice(0, 14) + '...' : 'No configurada'}`
+                                    : `Cuenta: ${cfg.account_number || '—'} · Titular: ${cfg.account_owner || '—'}`}
+                                </p>
                               </div>
-                              <p className="text-xs text-gray-400 mt-1">
-                                Cuenta: {pm.account_number || '—'} · Titular: {pm.account_holder || '—'}
-                              </p>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  onClick={() => handleTogglePaymentMethod(pm)}
+                                  className="px-4 py-2 rounded-xl text-xs font-bold bg-white/5 hover:bg-white/10 border border-white/10"
+                                >
+                                  {isEnabled ? 'Desactivar' : 'Activar'}
+                                </button>
+                                <button
+                                  onClick={() => handleDeletePaymentMethod(pm.id)}
+                                  className="px-3 py-2 rounded-xl text-xs font-bold bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <button
-                                onClick={() => handleTogglePaymentMethod(pm)}
-                                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white/5 hover:bg-white/10 border border-white/10"
-                              >
-                                {pm.is_active ? 'Desactivar' : 'Activar'}
-                              </button>
-                              <button
-                                onClick={() => handleDeletePaymentMethod(pm.id)}
-                                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        ))
+                          )
+                        })
                       )}
                     </div>
                   </div>
